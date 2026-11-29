@@ -117,3 +117,9 @@ def test_blind_fspl_includes_exact_point_source_candidate():
     seeds = fft_seeds(t, flux, np.full_like(t, .01), FSPLFitter(), InitConfig())
     assert any(np.allclose(seed[:3], [0., 2.5, .5]) and np.isfinite(seed[3])
                for seed in seeds)
+
+
+def test_map_multistart_ranks_by_penalized_objective():
+    candidates = [SimpleNamespace(chi2=3., objective=7., optimizer_success=True),
+                  SimpleNamespace(chi2=4., objective=5., optimizer_success=True)]
+    assert auto_init.best_fit_over_seeds(lambda i: candidates[i], [0, 1], "MAP") is candidates[1]

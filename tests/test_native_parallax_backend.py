@@ -171,6 +171,21 @@ def test_native_annual_fit_recovers_synthetic_and_removes_effect_score():
     assert fit.diagnostics.backend == "scipy_trf_bounded_compiled_evaluator"
     assert parallax_effect_score(fit) < 1.0e-12
 
+    sigma = 0.1
+    regularized = PSPLParallaxFitter(0., 0., 10., time_spec=TimeSpec("hjd"),
+                                     earth_ephemeris=earth, parallax_prior_sigma=sigma,
+                                     tol=1e-12)
+    mask = np.arange(time.size) % 5 == 0
+    result = regularized.prepare(time, flux, ferr).fit(mask=mask, start=fit)
+    replay = regularized.evaluate_fixed(time, flux, ferr, regularized.seed_from_fit(result), mask=mask)
+    expected = np.sum((result.residual[~mask] / ferr[~mask])**2)
+    np.testing.assert_allclose(result.chi2, expected)
+    np.testing.assert_allclose(result.objective, expected + np.sum((result.params[-2:] / sigma)**2))
+    np.testing.assert_allclose(replay.objective, result.objective)
+    assert result.objective < np.sum((truth_raw[-2:] / sigma)**2)
+    assert result.chi2 > 0
+
+
 
 def test_parallax_tE_lower_bound_is_independent_of_survey_span():
     fitter = PSPLParallaxFitter(

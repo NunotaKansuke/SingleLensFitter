@@ -423,16 +423,19 @@ def best_fit_over_seeds(fit_one, seeds, label: str, *, seed_from_fit=None, incum
     best = unfinished = None
     errors = []
 
+    def objective(candidate):
+        return float(getattr(candidate, "objective", candidate.chi2))
+
     def consider(candidate):
         nonlocal best, unfinished
-        score = float(candidate.chi2)
+        score = objective(candidate)
         if not np.isfinite(score):
             return
         status = getattr(candidate, "optimizer_success", None)
         if status is None or status:
-            if best is None or score < float(best.chi2):
+            if best is None or score < objective(best):
                 best = candidate
-        elif unfinished is None or score < float(unfinished.chi2):
+        elif unfinished is None or score < objective(unfinished):
             unfinished = candidate
 
     if incumbent is not None:
@@ -443,7 +446,7 @@ def best_fit_over_seeds(fit_one, seeds, label: str, *, seed_from_fit=None, incum
         except Exception as exc:
             errors.append(exc)
     if (seed_from_fit is not None and unfinished is not None and unfinished is not incumbent
-            and (best is None or float(unfinished.chi2) < float(best.chi2))):
+            and (best is None or objective(unfinished) < objective(best))):
         try:
             consider(fit_one(seed_from_fit(unfinished)))
         except Exception as exc:
@@ -452,9 +455,9 @@ def best_fit_over_seeds(fit_one, seeds, label: str, *, seed_from_fit=None, incum
         # Later FSPL gap probes can replace the incumbent. Carry its unresolved
         # competitor forward only while it still beats the winning fit.
         previous = getattr(incumbent, "unfinished_candidate", None)
-        if previous is not None and (unfinished is None or previous.chi2 < unfinished.chi2):
+        if previous is not None and (unfinished is None or objective(previous) < objective(unfinished)):
             unfinished = previous
-        if unfinished is not None and unfinished.chi2 < best.chi2 and hasattr(best, "unfinished_candidate"):
+        if unfinished is not None and objective(unfinished) < objective(best) and hasattr(best, "unfinished_candidate"):
             return replace(best, unfinished_candidate=unfinished)
         return best
     if unfinished is not None:

@@ -21,7 +21,7 @@ Flux and its positive uncertainty must share units.
 Omit the initial parameters to run automatic multistart. The standalone parallax
 fitters with the default component bound (or a tighter one) first fit the corresponding non-parallax model. For each sign of
 `u0`, they try zero parallax and a bounded linear estimate of `piEN, piEE`,
-then select the converged fit with the lowest data chi-square. Wider searches
+then select the converged fit with the lowest objective (data chi-square by default). Wider searches
 (`max_piE > 1`) use the template-based multistart. To continue an
 existing fit, use `fitter.fit(time, flux, ferr, fitter.seed_from_fit(result))`.
 Finite-source seeds use `log(rho)`; results report physical `rho`. Pass an
@@ -33,6 +33,16 @@ blend flux `fb`, `model_flux`, `residual`, and `chi2`. Check
 `chi2_dof` divides by the number of observations minus the number of nonlinear
 parameters (minimum denominator one). For nominal residual degrees of freedom,
 also count the two fitted flux coefficients in a full-rank fit.
+
+For an optional zero-mean Gaussian prior on each parallax component, pass
+`parallax_prior_sigma` to either parallax fitter. The default is `None` for a data-only fit. For automated
+screening where weakly constrained components should stay near zero, use
+`parallax_prior_sigma=0.3`. This width applies to each component. A small
+MAP amplitude alone does not establish a parallax detection or upper limit.
+`result.chi2` measures the photometry alone. Fits with a prior minimize
+`result.objective = result.chi2 + result.prior_penalty`, where the penalty is
+`(piEN**2 + piEE**2) / parallax_prior_sigma**2`. The prepared curve’s
+`chi2_and_grad` returns the photometric chi-square and its gradient.
 
 ### Limb darkening and derivatives
 

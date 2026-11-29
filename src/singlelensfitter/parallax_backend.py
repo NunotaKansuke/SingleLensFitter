@@ -369,13 +369,16 @@ class ParallaxEvaluator:
 class _ParallaxFitter:
     """Shared C++ evaluator and bounded SciPy optimizer for parallax models."""
 
-    def __init__(self, *, ra_deg, dec_deg, tref, finite_source=False, time_spec=TimeSpec(), observer_convention="earth_geocentric_offset", earth_ephemeris=None, satellite_or_observer_ephemeris=None, reference_ephemeris=None, maxiter=1000, tol=1e-6, max_piE=1.0, espl_table_path=None, magnification_tol=1e-4, magnification_reltol=1e-4, linear_limb_darkening=0.0, init_config=None):
+    def __init__(self, *, ra_deg, dec_deg, tref, finite_source=False, time_spec=TimeSpec(), observer_convention="earth_geocentric_offset", earth_ephemeris=None, satellite_or_observer_ephemeris=None, reference_ephemeris=None, maxiter=1000, tol=1e-6, max_piE=1.0, parallax_prior_sigma=None, espl_table_path=None, magnification_tol=1e-4, magnification_reltol=1e-4, linear_limb_darkening=0.0, init_config=None):
         self.ra_deg = float(ra_deg); self.dec_deg = float(dec_deg); self.tref = float(tref)
         self.init_config = init_config
         self.finite_source = bool(finite_source); self.time_spec = time_spec; self.observer_convention = observer_convention
         self.earth_ephemeris = earth_ephemeris if earth_ephemeris is not None else default_earth_ephemeris(time_spec=time_spec)
         self.satellite_or_observer_ephemeris = satellite_or_observer_ephemeris
         self.reference_ephemeris = reference_ephemeris
+        if parallax_prior_sigma is not None and (not np.isfinite(parallax_prior_sigma) or parallax_prior_sigma <= 0):
+            raise ValueError("parallax_prior_sigma must be finite and positive")
+        self.parallax_prior_sigma = parallax_prior_sigma
         max_piE_value = abs(float(max_piE))
         if np.isnan(max_piE_value) or max_piE_value <= 0.0:
             raise ValueError("max_piE must be non-zero.")
@@ -591,6 +594,17 @@ class _ParallaxFitter:
             raw_value = raw_from_optimizer(optimizer_value)
             return np.asarray(jacobian_at(raw_value), dtype=float)
 
+        sigma = self.parallax_prior_sigma
+        if sigma is not None:
+            prior_jac = np.eye(2, self.parameter_dimension, k=self.parameter_dimension-2) / sigma
+
+            def residual_fun(value):
+                raw = raw_from_optimizer(value)
+                return np.concatenate((residual_at(raw), raw[-2:] / sigma))
+
+            def jacobian_fun(value):
+                return np.vstack((jacobian_at(raw_from_optimizer(value)), prior_jac))
+
         lower, upper = self._bounds(time if keep is None else time[keep])
         # A saved PSPL seed may already be outside the default u0 range.
         # Keep it feasible while retaining a finite search interval.
@@ -647,6 +661,8 @@ class _ParallaxFitter:
         params = np.r_[params, raw[pi_index:pi_index + 2]]; names.extend(["piEN", "piEE"])
         from .singlelens_fit import SingleLensFitResult
         weighted_residual = np.asarray(getattr(result, "fun", None), dtype=float)
+        if sigma is not None and weighted_residual.shape == (time.size + 2,):
+            weighted_residual = weighted_residual[:-2]
         if (
             weighted_residual.shape != time.shape
             or not np.all(np.isfinite(weighted_residual))
@@ -657,6 +673,8 @@ class _ParallaxFitter:
         chi2 = float(np.sum(weighted_residual * weighted_residual))
         try:
             jacobian = np.asarray(getattr(result, "jac", None), dtype=float)
+            if sigma is not None and jacobian.shape == (time.size + 2, self.parameter_dimension):
+                jacobian = jacobian[:-2]
             if (
                 jacobian.shape != (time.size, self.parameter_dimension)
                 or not np.all(np.isfinite(jacobian))
@@ -723,6 +741,7 @@ class _ParallaxFitter:
             model_flux=model,
             residual=residual,
             raw_params=raw,
+            prior_penalty=self._prior_penalty(raw),
             parallax_projector=evaluator,
             mask=None if keep is None else ~keep,
             model_evaluator=None,
@@ -734,6 +753,12 @@ class _ParallaxFitter:
         )
         self._last_fit = fit
         return fit
+
+    def _prior_penalty(self, raw):
+        if self.parallax_prior_sigma is None:
+            return 0.0
+        scaled = raw[-2:] / self.parallax_prior_sigma
+        return float(scaled @ scaled)
 
     def evaluate_fixed(self, time, flux, ferr, q0, *, mask=None):
         """Evaluate a native parallax model without optimizing its parameters."""
@@ -775,6 +800,7 @@ class _ParallaxFitter:
             time=time, flux=flux, ferr=ferr, params=params, param_names=tuple(names),
             chi2=chi2, chi2_dof=chi2 / max(normalized.size - self.parameter_dimension, 1),
             fs=fs, fb=fb, model_flux=model, residual=residual, raw_params=raw,
+            prior_penalty=self._prior_penalty(raw),
             parallax_projector=evaluator,
             model_evaluator=None,
             linear_limb_darkening=self.linear_limb_darkening,
@@ -873,6 +899,7 @@ class PSPLParallaxFitter(_ParallaxFitter):
         maxiter: int = 1000,
         tol: float = 1.0e-6,
         max_piE: float = 1.0,
+        parallax_prior_sigma: Optional[float] = None,
         espl_table_path: Optional[str] = None,
         magnification_tol: float = 1.0e-4,
         magnification_reltol: float = 1.0e-4,
@@ -902,6 +929,7 @@ class PSPLParallaxFitter(_ParallaxFitter):
             maxiter=maxiter,
             tol=tol,
             max_piE=max_piE,
+            parallax_prior_sigma=parallax_prior_sigma,
             espl_table_path=espl_table_path,
             magnification_tol=magnification_tol,
             magnification_reltol=magnification_reltol,
@@ -926,6 +954,7 @@ class FSPLParallaxFitter(_ParallaxFitter):
         maxiter: int = 1000,
         tol: float = 1.0e-6,
         max_piE: float = 1.0,
+        parallax_prior_sigma: Optional[float] = None,
         espl_table_path: Optional[str] = None,
         magnification_tol: float = 1.0e-4,
         magnification_reltol: float = 1.0e-4,
@@ -956,6 +985,7 @@ class FSPLParallaxFitter(_ParallaxFitter):
             maxiter=maxiter,
             tol=tol,
             max_piE=max_piE,
+            parallax_prior_sigma=parallax_prior_sigma,
             espl_table_path=espl_table_path,
             magnification_tol=magnification_tol,
             magnification_reltol=magnification_reltol,

@@ -48,5 +48,11 @@ class SingleLensFitResult:
 
     mask: Optional[np.ndarray] = None  # True for observations excluded from fitting.
 
+    prior_penalty: float = 0.0
+
+    @property
+    def objective(self):
+        return self.chi2 + self.prior_penalty
+
 
 __all__ = ["SingleLensFitResult"]

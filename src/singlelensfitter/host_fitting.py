@@ -114,7 +114,7 @@ def best_fit_over_seeds(fit_one, seeds, label: str):
     for seed in seeds:
         try:
             candidate = fit_one(seed)
-            chi2 = float(np.asarray(candidate.chi2))
+            chi2 = float(getattr(candidate, "objective", candidate.chi2))
         except Exception as exc:
             errors.append(exc)
             continue
