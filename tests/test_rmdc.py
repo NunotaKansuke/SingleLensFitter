@@ -139,3 +139,13 @@ def test_rmdc_profiled_limb_darkening(rmdc, event):
     assert 0 <= fitted.linear_limb_darkening <= 1
     assert fitted.param_names[-1] == "a"
     assert float(fitted.chi2) <= min(float(baseline.chi2), float(fixed.chi2)) + .01
+
+
+def test_rmdc_default_parallax_starts_recover_5246(rmdc, space_options):
+    curve, coords = rmdc[5246]
+    tref = PSPLFitter().fit(*curve).params[0]
+    options = dict(space_options, max_piE=1.)
+    fitter = PSPLParallaxFitter(*coords, tref, **options)
+    result = fitter.fit(*curve)
+    check_fit(fitter, result, curve)
+    assert abs(result.chi2 - 46954.40136) < 0.1

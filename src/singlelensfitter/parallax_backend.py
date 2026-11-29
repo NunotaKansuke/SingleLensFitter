@@ -535,17 +535,22 @@ class _ParallaxFitter:
             from .auto_init import best_fit_over_seeds
             from .fitters import FSPLFitter, PSPLFitter
 
-            options = dict(init_config=self.init_config, maxiter=self.maxiter, tol=self.tol)
-            if self.finite_source:
-                flat = FSPLFitter(**options, linear_limb_darkening=self.linear_limb_darkening,
-                                  espl_table_path=self.espl_table_path,
-                                  magnification_tol=self.magnification_tol,
-                                  magnification_reltol=self.magnification_reltol)
-                result = flat.fit(*selected, pspl_params=pspl_params, observed_scale=observed_scale)
+            if self.max_piE > 1.0:
+                # Wide searches can have separated minima missed by the local linearization.
+                seeds = self._automatic_fspl_initial_guesses(
+                    *selected, pspl_params=pspl_params, observed_scale=observed_scale)
             else:
-                flat = PSPLFitter(**options)
-                result = flat.fit(*selected, pspl_params=pspl_params)
-            seeds = self._parallax_starts(evaluator, flat.seed_from_fit(result), keep)
+                options = dict(init_config=self.init_config, maxiter=self.maxiter, tol=self.tol)
+                if self.finite_source:
+                    flat = FSPLFitter(**options, linear_limb_darkening=self.linear_limb_darkening,
+                                      espl_table_path=self.espl_table_path,
+                                      magnification_tol=self.magnification_tol,
+                                      magnification_reltol=self.magnification_reltol)
+                    result = flat.fit(*selected, pspl_params=pspl_params, observed_scale=observed_scale)
+                else:
+                    flat = PSPLFitter(**options)
+                    result = flat.fit(*selected, pspl_params=pspl_params)
+                seeds = self._parallax_starts(evaluator, flat.seed_from_fit(result), keep)
 
             best_fit = best_fit_over_seeds(
                 fit_seed, seeds, "parallax",
