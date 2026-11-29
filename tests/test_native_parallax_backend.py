@@ -379,3 +379,20 @@ def test_default_earth_ephemerides_have_independent_arrays():
     second = default_earth_ephemeris(time_spec=TimeSpec("hjd"))
     assert second.position_au[0, 0] == original
     assert second.time_spec == TimeSpec("hjd")
+
+
+def test_signed_parallax_starts_keep_zero_and_profile_nuisance():
+    fitter = PSPLParallaxFitter(270., -30., 0., max_piE=1.)
+    keep = np.ones(5, dtype=bool)
+    jac = np.eye(5)
+    jac[0, -1] = 5.  # Nuisance motion can absorb this row completely.
+
+    def residual_and_jacobian(raw, mask):
+        assert mask is keep
+        return np.array([20., 0., 0., -3., raw[2]]), jac
+
+    ev = SimpleNamespace(residual_and_jacobian=residual_and_jacobian)
+    seeds = list(fitter._parallax_starts(ev, [0., 1., .2], keep))
+    np.testing.assert_allclose(np.array(seeds)[:, 2:],
+                               [[.2, 0., 0.], [.2, 1., -.2],
+                                [-.2, 0., 0.], [-.2, 1., .2]])

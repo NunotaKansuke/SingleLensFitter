@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - source-only installations
     _parallax_cpp = None
 
 try:
-    from scipy.optimize import least_squares
+    from scipy.optimize import least_squares, lsq_linear
 except ImportError:  # pragma: no cover - optional dependency
     least_squares = None
 
@@ -476,6 +476,25 @@ class _ParallaxFitter:
             espl_table_path=self.espl_table_path,
         )
 
+    def _parallax_starts(self, evaluator, base, keep):
+        """Yield zero and bounded linear starts for each distinct impact sign."""
+        for u0 in dict.fromkeys((abs(base[2]), -abs(base[2]))):
+            seed = np.r_[base, 0., 0.]
+            seed[2] = u0
+            yield seed
+            try:
+                residual, jac = evaluator.residual_and_jacobian(self._raw_seed(seed), keep)
+                # Eliminate first-order changes of the non-parallax parameters.
+                nuisance = jac[:, :-2]
+                block = np.column_stack((residual, jac[:, -2:]))
+                block -= nuisance @ np.linalg.lstsq(nuisance, block, rcond=None)[0]
+                step = lsq_linear(block[:, 1:], -block[:, 0],
+                                  bounds=(-self.max_piE, self.max_piE))
+            except (ValueError, np.linalg.LinAlgError, FloatingPointError):
+                continue
+            if step.success and np.all(np.isfinite(step.x)) and np.any(step.x):
+                yield np.r_[seed[:-2], step.x]
+
     def fit(
         self,
         time,
@@ -486,7 +505,7 @@ class _ParallaxFitter:
         pspl_params=None,
         observed_scale=None,
     ):
-        """Fit parallax, auto-seeding FSPL from the mixed FFT bank when needed."""
+        """Fit parallax, deriving automatic starts from a non-parallax fit."""
         time = np.asarray(time, dtype=float); flux = np.asarray(flux, dtype=float); ferr = np.asarray(ferr, dtype=float)
         if time.ndim != 1 or not (time.shape == flux.shape == ferr.shape) or np.any(ferr <= 0) or not np.all(np.isfinite(time)):
             raise ValueError("time, flux, and ferr must be finite one-dimensional arrays with positive ferr.")
@@ -513,12 +532,20 @@ class _ParallaxFitter:
 
         if q0 is None:
             selected = data if keep is None else tuple(values[keep] for values in data)
-            seeds = self._automatic_fspl_initial_guesses(
-                *selected,
-                pspl_params=pspl_params,
-                observed_scale=observed_scale,
-            )
             from .auto_init import best_fit_over_seeds
+            from .fitters import FSPLFitter, PSPLFitter
+
+            options = dict(init_config=self.init_config, maxiter=self.maxiter, tol=self.tol)
+            if self.finite_source:
+                flat = FSPLFitter(**options, linear_limb_darkening=self.linear_limb_darkening,
+                                  espl_table_path=self.espl_table_path,
+                                  magnification_tol=self.magnification_tol,
+                                  magnification_reltol=self.magnification_reltol)
+                result = flat.fit(*selected, pspl_params=pspl_params, observed_scale=observed_scale)
+            else:
+                flat = PSPLFitter(**options)
+                result = flat.fit(*selected, pspl_params=pspl_params)
+            seeds = self._parallax_starts(evaluator, flat.seed_from_fit(result), keep)
 
             best_fit = best_fit_over_seeds(
                 fit_seed, seeds, "parallax",

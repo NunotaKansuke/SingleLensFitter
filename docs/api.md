@@ -18,7 +18,10 @@ length. Time, peak time `t0`, and Einstein time `tE` are in days. The impact
 parameter `u0` and source radius `rho` are in units of the angular Einstein radius.
 Flux and its positive uncertainty must share units.
 
-Omit the initial parameters to run automatic multistart. To continue an
+Omit the initial parameters to run automatic multistart. The standalone parallax
+fitters first fit the corresponding non-parallax model. For each sign of
+`u0`, they try zero parallax and a bounded linear estimate of `piEN, piEE`,
+then select the converged fit with the lowest data chi-square. To continue an
 existing fit, use `fitter.fit(time, flux, ferr, fitter.seed_from_fit(result))`.
 Finite-source seeds use `log(rho)`; results report physical `rho`. Pass an
 `InitConfig` as `init_config` to customize automatic initialization.
