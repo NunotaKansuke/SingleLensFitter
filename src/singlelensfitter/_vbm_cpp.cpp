@@ -465,7 +465,200 @@ PyObject* fspl_ffi_capsule(PyObject*, PyObject*) {
 }
 #endif
 
+// Complete the variable-projection chain rule in one pass per parameter.
+PyObject* profiled_columns(PyObject*, PyObject* args) {
+    PyArrayObject *grad, *centered, *inv_err, *dmean, *dfs;
+    double fs;
+    if (!PyArg_ParseTuple(args, "O!O!O!O!O!d", &PyArray_Type, &grad,
+                          &PyArray_Type, &centered, &PyArray_Type, &inv_err,
+                          &PyArray_Type, &dmean, &PyArray_Type, &dfs, &fs)) return nullptr;
+    if (PyArray_NDIM(grad) != 2 || PyArray_TYPE(grad) != NPY_DOUBLE ||
+        !PyArray_ISFARRAY_RO(grad) || !PyArray_ISNOTSWAPPED(grad)) {
+        PyErr_SetString(PyExc_ValueError, "expected a Fortran-contiguous float64 gradient");
+        return nullptr;
+    }
+    const npy_intp n = PyArray_DIM(grad, 0), k = PyArray_DIM(grad, 1);
+    PyArrayObject* vectors[] = {centered, inv_err, dmean, dfs};
+    for (int index = 0; index < 4; ++index) {
+        auto arr = vectors[index];
+        const npy_intp expected = index < 2 ? n : k;
+        if (PyArray_NDIM(arr) != 1 || PyArray_SIZE(arr) != expected ||
+            PyArray_TYPE(arr) != NPY_DOUBLE || !PyArray_ISCARRAY_RO(arr) ||
+            !PyArray_ISNOTSWAPPED(arr)) {
+            PyErr_SetString(PyExc_ValueError, "invalid flux-profile derivative vector");
+            return nullptr;
+        }
+    }
+    auto out = reinterpret_cast<PyArrayObject*>(PyArray_EMPTY(2, PyArray_DIMS(grad), NPY_DOUBLE, 1));
+    if (!out) return nullptr;
+    const auto x = static_cast<const double*>(PyArray_DATA(centered));
+    const auto w = static_cast<const double*>(PyArray_DATA(inv_err));
+    const auto source = static_cast<const double*>(PyArray_DATA(grad));
+    auto dest = static_cast<double*>(PyArray_DATA(out));
+    for (npy_intp j = 0; j < k; ++j) {
+        const double mean = static_cast<const double*>(PyArray_DATA(dmean))[j];
+        const double slope = static_cast<const double*>(PyArray_DATA(dfs))[j];
+        for (npy_intp i = 0; i < n; ++i)
+            dest[j*n+i] = (-fs*(source[j*n+i]-mean) - x[i]*slope)*w[i];
+    }
+    return reinterpret_cast<PyObject*>(out);
+}
+
+// Center before taking the variance so weak signals above a long baseline
+// retain the same weighted flux regression used by the Jacobian.
+PyObject* flux_residual(PyObject*, PyObject* args) {
+    PyArrayObject *a, *flux, *weights, *weighted_y, *inv;
+    double weight_sum, mean_y;
+    if (!PyArg_ParseTuple(args, "O!O!O!O!O!dd",
+            &PyArray_Type, &a, &PyArray_Type, &flux, &PyArray_Type, &weights,
+            &PyArray_Type, &weighted_y, &PyArray_Type, &inv, &weight_sum, &mean_y))
+        return nullptr;
+    const npy_intp n = PyArray_SIZE(a);
+    for (auto arr : {a, flux, weights, weighted_y, inv}) {
+        if (PyArray_NDIM(arr) != 1 || PyArray_TYPE(arr) != NPY_DOUBLE ||
+            !PyArray_ISCARRAY_RO(arr) || !PyArray_ISNOTSWAPPED(arr) || PyArray_SIZE(arr) != n) {
+            PyErr_SetString(PyExc_ValueError, "expected matching contiguous float64 vectors");
+            return nullptr;
+        }
+    }
+    const auto mag = static_cast<const double*>(PyArray_DATA(a));
+    const auto y = static_cast<const double*>(PyArray_DATA(flux));
+    const auto w = static_cast<const double*>(PyArray_DATA(weights));
+    const auto wy = static_cast<const double*>(PyArray_DATA(weighted_y));
+    const auto iv = static_cast<const double*>(PyArray_DATA(inv));
+    npy_intp dims[] = {3, n};
+    auto out = reinterpret_cast<PyArrayObject*>(PyArray_SimpleNew(2, dims, NPY_DOUBLE));
+    if (!out) return nullptr;
+    auto centered = static_cast<double*>(PyArray_DATA(out));
+    auto wx = centered + n;
+    auto residual = wx + n;
+    double mean = 0, denom = 0, numerator = 0;
+#if defined(_OPENMP) && _OPENMP >= 201307
+    #pragma omp simd reduction(+:mean)
+#endif
+    for (npy_intp i = 0; i < n; ++i) mean += w[i] * mag[i];
+    mean /= weight_sum;
+#if defined(_OPENMP) && _OPENMP >= 201307
+    #pragma omp simd reduction(+:denom,numerator)
+#endif
+    for (npy_intp i = 0; i < n; ++i) {
+        centered[i] = mag[i] - mean;
+        wx[i] = w[i] * centered[i];
+        denom += wx[i] * centered[i];
+        numerator += wy[i] * centered[i];
+    }
+    const double fs = denom > 0 && std::isfinite(denom) ? numerator / denom :
+                      std::numeric_limits<double>::quiet_NaN();
+    const double fb = mean_y - fs * mean;
+    for (npy_intp i = 0; i < n; ++i) residual[i] = (y[i] - (fs * mag[i] + fb)) * iv[i];
+    return Py_BuildValue("Nddd", out, fs, fb, denom);
+}
+
+// Evaluate the point-source trajectory and its radial derivative together.
+PyObject* pspl_trajectory(PyObject*, PyObject* args) {
+    PyObject* epochs;
+    double t0, te, u0;
+    if (!PyArg_ParseTuple(args, "Oddd", &epochs, &t0, &te, &u0)) return nullptr;
+    auto input = as_double_array(epochs);
+    if (!input) return nullptr;
+    npy_intp n = PyArray_SIZE(input);
+    npy_intp dims[] = {3, n};
+    auto output = reinterpret_cast<PyArrayObject*>(PyArray_SimpleNew(2, dims, NPY_DOUBLE));
+    if (!output) {
+        Py_DECREF(input);
+        return nullptr;
+    }
+    const auto time = static_cast<const double*>(PyArray_DATA(input));
+    auto mag = static_cast<double*>(PyArray_DATA(output));
+    auto tau = mag + n;
+    auto slope = tau + n;
+    for (npy_intp i = 0; i < n; ++i) {
+        tau[i] = (time[i] - t0) / te;
+        const double u2 = std::max(tau[i] * tau[i] + u0 * u0, 1e-24);
+        // Use a single square root in the ordinary range. Split the
+        // product for very large separations to avoid intermediate overflow.
+        const double inv_root = u2 < 1e150 ? 1 / std::sqrt(u2 * (u2 + 4)) :
+                                (1 / std::sqrt(u2)) / std::sqrt(u2 + 4);
+        mag[i] = (u2 + 2) * inv_root;
+        slope[i] = -8 * inv_root * inv_root * inv_root;
+    }
+    Py_DECREF(input);
+    return reinterpret_cast<PyObject*>(output);
+}
+
+// Assemble the three trajectory columns and optional source-profile columns,
+// then differentiate the weighted linear flux solve in the same workspace.
+PyObject* trajectory_jacobian(PyObject*, PyObject* args) {
+    PyObject *tau_obj, *slope_obj, *extra, *scales, *wx_obj, *wy_obj, *w_obj, *x_obj, *inv_obj;
+    double te, u0, fs, denom, wsum;
+    if (!PyArg_ParseTuple(args, "OOddO!O!OOOOOddd", &tau_obj, &slope_obj, &te, &u0,
+            &PyTuple_Type, &extra, &PyTuple_Type, &scales, &wx_obj, &wy_obj, &w_obj,
+            &x_obj, &inv_obj, &fs, &denom, &wsum)) return nullptr;
+    auto vector = [](PyObject* obj, npy_intp n) -> const double* {
+        if (PyArray_Check(obj)) {
+            auto a = reinterpret_cast<PyArrayObject*>(obj);
+            if (PyArray_TYPE(a) == NPY_DOUBLE && PyArray_ISCARRAY_RO(a) &&
+                PyArray_ISNOTSWAPPED(a) && PyArray_NDIM(a) == 1 &&
+                (n < 0 || PyArray_SIZE(a) == n))
+                return static_cast<const double*>(PyArray_DATA(a));
+        }
+        PyErr_SetString(PyExc_ValueError, "expected matching contiguous float64 vectors");
+        return nullptr;
+    };
+    const auto tau = vector(tau_obj, -1);
+    if (!tau) return nullptr;
+    const npy_intp n = PyArray_SIZE(reinterpret_cast<PyArrayObject*>(tau_obj));
+    const auto slope = vector(slope_obj, n), wx = vector(wx_obj, n), wy = vector(wy_obj, n);
+    const auto w = vector(w_obj, n), x = vector(x_obj, n), inv = vector(inv_obj, n);
+    if (!slope || !wx || !wy || !w || !x || !inv) return nullptr;
+    const Py_ssize_t extras = PyTuple_GET_SIZE(extra);
+    if (extras > 2 || PyTuple_GET_SIZE(scales) != extras) {
+        PyErr_SetString(PyExc_ValueError, "expected zero to two source derivative columns");
+        return nullptr;
+    }
+    npy_intp dims[] = {n, 3 + extras};
+    auto out = reinterpret_cast<PyArrayObject*>(PyArray_EMPTY(2, dims, NPY_DOUBLE, 1));
+    if (!out) return nullptr;
+    auto gradient = static_cast<double*>(PyArray_DATA(out));
+    for (npy_intp i = 0; i < n; ++i) {
+        const double along = -slope[i] * tau[i];
+        gradient[i] = along / te;
+        gradient[n + i] = along * tau[i];
+        gradient[2*n + i] = slope[i] * u0;
+    }
+    for (int j = 0; j < extras; ++j) {
+        const auto deriv = vector(PyTuple_GET_ITEM(extra, j), n);
+        const double scale = PyFloat_AsDouble(PyTuple_GET_ITEM(scales, j));
+        if (!deriv || PyErr_Occurred()) {
+            Py_DECREF(out);
+            return nullptr;
+        }
+        auto column = gradient + (3 + j)*n;
+        for (npy_intp i = 0; i < n; ++i) column[i] = scale == 0 ? 0 : scale * deriv[i];
+    }
+    for (int j = 0; j < 3 + extras; ++j) {
+        auto column = gradient + j*n;
+        double dmean = 0, dfs = 0;
+#if defined(_OPENMP) && _OPENMP >= 201307
+        #pragma omp simd reduction(+:dmean,dfs)
+#endif
+        for (npy_intp i = 0; i < n; ++i) {
+            dmean += w[i] * column[i];
+            dfs += (wy[i] - 2*fs*wx[i]) * column[i];
+        }
+        dmean /= wsum;
+        dfs /= denom;
+        for (npy_intp i = 0; i < n; ++i)
+            column[i] = (-fs*(column[i] - dmean) - x[i]*dfs) * inv[i];
+    }
+    return reinterpret_cast<PyObject*>(out);
+}
+
 PyMethodDef methods[] = {
+    {"_flux_residual", flux_residual, METH_VARARGS, "Profile fluxes and compute residuals."},
+    {"_pspl_trajectory", pspl_trajectory, METH_VARARGS, "Evaluate point-source magnification and trajectory derivatives."},
+    {"_trajectory_jacobian", trajectory_jacobian, METH_VARARGS, "Profile rectilinear lens derivatives."},
+    {"_profiled_columns", profiled_columns, METH_VARARGS, "Apply flux-profile derivatives."},
 #ifdef SINGLELENSFITTER_XLA_FFI
     {"fspl_ffi_capsule", fspl_ffi_capsule, METH_NOARGS, "CPU XLA handler for finite-source partials."},
 #endif

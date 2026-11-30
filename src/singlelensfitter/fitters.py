@@ -17,6 +17,7 @@ evaluators.
 
 from __future__ import annotations
 
+from math import exp
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Optional
@@ -50,7 +51,7 @@ def _make_plotter():
     return _LazyPlotter()
 
 try:
-    from scipy.optimize import least_squares
+    from scipy.optimize import least_squares, leastsq
 except ImportError:  # pragma: no cover - dependency is declared by the package
     least_squares = None
 
@@ -69,35 +70,66 @@ class _FluxProfile:
     """Weighted two-column regression with fixed observations during a fit."""
 
     def __init__(self, flux, ferr):
+        self.flux = np.ascontiguousarray(flux, dtype=float)
         self.errors = np.asarray(ferr, dtype=float)
         self.weights = 1.0 / (self.errors * self.errors)
+        self.inv_errors = 1.0 / self.errors
         self.weight_sum = np.sum(self.weights)
-        self.y_mean = np.sum(self.weights * flux) / self.weight_sum
+        self.y_mean = np.dot(self.weights, flux) / self.weight_sum
         self.weighted_y = self.weights * (flux - self.y_mean)
         self.magnification = None
 
     def solve(self, magnification):
         if self.magnification is not magnification:
-            mean = np.sum(self.weights * magnification) / self.weight_sum
+            mean = np.dot(self.weights, magnification) / self.weight_sum
             self.centered = magnification - mean
             self.weighted_x = self.weights * self.centered
-            self.denominator = np.sum(self.weighted_x * self.centered)
-            self.fs = (np.sum(self.weighted_y * self.centered) / self.denominator
+            self.denominator = np.dot(self.weighted_x, self.centered)
+            self.fs = (np.dot(self.weighted_y, self.centered) / self.denominator
                        if self.denominator > 0 and np.isfinite(self.denominator) else np.nan)
             self.fb = self.y_mean - self.fs * mean
             self.magnification = magnification
         return self.fs, self.fb
+
+    def residual(self, magnification):
+        if hasattr(_vbm_cpp, "_flux_residual"):
+            arrays, self.fs, self.fb, self.denominator = _vbm_cpp._flux_residual(
+                magnification, self.flux, self.weights, self.weighted_y, self.inv_errors,
+                self.weight_sum, self.y_mean)
+            self.centered, self.weighted_x, values = arrays
+            self.magnification = magnification
+        else:
+            fs, fb = self.solve(magnification)
+            values = (self.flux - (fs * magnification + fb)) * self.inv_errors
+        return values if np.isfinite(values).all() else np.full_like(values, 1e50)
+
+    def trajectory_jacobian(self, magnification, tau, slope, te, u0, extras=(), scales=()):
+        self.solve(magnification)
+        if hasattr(_vbm_cpp, "_trajectory_jacobian"):
+            return _vbm_cpp._trajectory_jacobian(
+                tau, slope, te, u0, extras, scales, self.weighted_x, self.weighted_y,
+                self.weights, self.centered, self.inv_errors, self.fs, self.denominator,
+                self.weight_sum)
+        gradient = np.empty((tau.size, 3 + len(extras)), order="F")
+        gradient[:, 0] = -slope*tau/te
+        gradient[:, 1] = -slope*tau*tau
+        gradient[:, 2] = slope*u0
+        for j, (column, scale) in enumerate(zip(extras, scales), start=3):
+            gradient[:, j] = column*scale if scale else 0.
+        return self.jacobian(magnification, gradient)
 
     def jacobian(self, magnification, gradient):
         self.solve(magnification)
         projection = self.weighted_y - 2 * self.fs * self.weighted_x
         dfs = (projection @ gradient) / self.denominator
         dmean = (self.weights @ gradient) / self.weight_sum
+        if gradient.flags.f_contiguous and hasattr(_vbm_cpp, "_profiled_columns"):
+            return _vbm_cpp._profiled_columns(gradient, self.centered, self.inv_errors, dmean, dfs, self.fs)
         for j, column in enumerate(gradient.T):
             column -= dmean[j]
             column *= -self.fs
             column -= self.centered * dfs[j]
-            column /= self.errors
+            column *= self.inv_errors
         return gradient
 
 
@@ -171,6 +203,19 @@ def _pspl_gradient(time: np.ndarray, t0: float, tE: float, u0: float) -> np.ndar
     return dA_du[:, None] * du
 
 
+def _reuse_initial_evaluation(function, initial):
+    # SciPy validates callback shapes at the start before MINPACK evaluates it again.
+    first = function(initial)
+    def evaluate(z):
+        nonlocal first
+        if first is not None:
+            if np.array_equal(z, initial):
+                return first
+            first = None
+        return function(z)
+    return evaluate
+
+
 def _run_scipy_lm(
     residual,
     initial: np.ndarray,
@@ -183,6 +228,19 @@ def _run_scipy_lm(
     if least_squares is None:
         raise ImportError("scipy is required for single-lens fitting.")
     tolerance = max(float(tol), 1.0e-14)
+    if callable(jac):
+        # MINPACK accepts the transpose of our column-major profiled Jacobian.
+        # Its final QR factors are sufficient; the fitter needs no final Jacobian.
+        residual_at = _reuse_initial_evaluation(residual, initial)
+        jacobian_at = _reuse_initial_evaluation(lambda z: jac(z).T, initial)
+        x, _, info, message, code = leastsq(
+            residual_at, initial, Dfun=jacobian_at, col_deriv=True,
+            full_output=True, diag=np.ones_like(initial), maxfev=max(1, int(maxiter)),
+            ftol=tolerance, xtol=tolerance, gtol=tolerance,
+        )
+        status = {1: 2, 2: 3, 3: 4, 4: 1, 5: 0}.get(code, -1)
+        return SimpleNamespace(x=x, fun=info["fvec"], nfev=info["nfev"],
+                               success=status > 0, status=status, message=message)
     kwargs = {
         "jac": jac,
         "method": "lm",
@@ -216,7 +274,7 @@ def _espl_radius(logrho: float) -> float:
     # Map the last table node exactly, including exp/log roundoff.
     if logrho == _LOG_MAX_ESPL_RADIUS:
         return 100.0
-    return float(np.exp(min(max(logrho, -50.0), 10.0)))
+    return exp(min(max(logrho, -50.0), 10.0))
 
 
 def _cpp_fspl_magnification(
@@ -320,7 +378,7 @@ class PSPLFitter:
     def _decode(z: np.ndarray) -> np.ndarray:
         value = np.asarray(z, dtype=float)
         return np.asarray(
-            [value[0], np.exp(np.clip(value[1], -50.0, 50.0)), value[2]],
+            [value[0], exp(min(max(value[1], -50.), 50.)), value[2]],
             dtype=float,
         )
 
@@ -335,9 +393,12 @@ class PSPLFitter:
         q: np.ndarray,
         result,
         numpy_result=True,
+        profile=None,
     ) -> SingleLensFitResult:
         magnification = self._magnification(time, q)
-        fs, fb = _solve_fs_fb_numpy(magnification, flux, ferr)
+        if profile is None:
+            profile = _FluxProfile(flux, ferr)
+        fs, fb = profile.solve(magnification)
         if not np.isfinite(fs) or not np.isfinite(fb):
             raise RuntimeError("PSPL profiled flux solve is singular.")
         model = fs * magnification + fb
@@ -404,29 +465,25 @@ class PSPLFitter:
             if cached_z is None or not np.array_equal(z, cached_z):
                 t0, te, u0 = self._decode(z)
                 te = max(te, 1e-12)
-                tau = (fit_time-t0)/te
-                u2 = np.maximum(tau*tau + u0*u0, 1e-24)
-                root = np.sqrt(u2)*np.sqrt(u2+4)
-                magnification = (u2+2)/root
-                cached_model = magnification, tau, u2, root, te
+                if hasattr(_vbm_cpp, "_pspl_trajectory"):
+                    magnification, tau, slope = _vbm_cpp._pspl_trajectory(fit_time, t0, te, u0)
+                else:
+                    tau = (fit_time - t0) / te
+                    u2 = np.maximum(tau*tau + u0*u0, 1e-24)
+                    root = np.sqrt(u2)*np.sqrt(u2 + 4)
+                    magnification = (u2 + 2) / root
+                    slope = -8 / (root*u2*(u2 + 4))
+                cached_model = magnification, tau, slope, te
                 cached_z = z.copy()
             return cached_model
 
         def residual(z):
             magnification = model(z)[0]
-            fs, fb = profile.solve(magnification)
-            values = (flux_np - (fs * magnification + fb)) / ferr_np
-            return values if np.all(np.isfinite(values)) else np.full_like(values, 1e50)
+            return profile.residual(magnification)
 
         def jacobian(z):
-            magnification, tau, u2, root, te = model(z)
-            # dA/du divided by u for the rectilinear trajectory.
-            slope = -8/(root*u2*(u2+4))
-            gradient = np.empty((time_np.size,3), order="F")
-            gradient[:,0] = -slope*tau/te
-            gradient[:,1] = -slope*tau*tau
-            gradient[:,2] = slope*z[2]
-            value = profile.jacobian(magnification, gradient)
+            magnification, tau, slope, te = model(z)
+            value = profile.trajectory_jacobian(magnification, tau, slope, te, z[2])
             return value if np.isfinite(value).all() else np.zeros_like(value)
 
         result = _run_scipy_lm(
@@ -438,7 +495,7 @@ class PSPLFitter:
         )
         q = self._decode(np.asarray(result.x, dtype=float))
         q[0] += time_origin
-        return self._make_fit(time_np, flux_np, ferr_np, q, result, numpy_result=numpy_result)
+        return self._make_fit(time_np, flux_np, ferr_np, q, result, numpy_result=numpy_result, profile=profile)
 
     def evaluate_fixed(self, time, flux, ferr, p0, *, numpy_result=True) -> SingleLensFitResult:
         time_np, flux_np, ferr_np = _fit_arrays(time, flux, ferr)
@@ -530,7 +587,7 @@ class FSPLFitter:
     @staticmethod
     def _decode(z: np.ndarray) -> np.ndarray:
         value = np.asarray(z, dtype=float).copy()
-        value[1] = np.exp(np.clip(value[1], -50., 50.))
+        value[1] = exp(min(max(value[1], -50.), 50.))
         if value.size == 5:
             gamma = value[4]
             value[4] = 3*gamma/(2+gamma)
@@ -563,9 +620,12 @@ class FSPLFitter:
         q: np.ndarray,
         result,
         numpy_result=True,
+        profile=None,
     ) -> SingleLensFitResult:
         magnification = self._magnification(time, q)
-        fs, fb = _solve_fs_fb_numpy(magnification, flux, ferr)
+        if profile is None:
+            profile = _FluxProfile(flux, ferr)
+        fs, fb = profile.solve(magnification)
         if not np.isfinite(fs) or not np.isfinite(fb):
             raise RuntimeError("FSPL profiled flux solve is singular.")
         model = fs * magnification + fb
@@ -662,13 +722,7 @@ class FSPLFitter:
             try:
                 magnification = (model_partials(z, q)[3][0] if has_native_partials
                                  else self._magnification(fit_time, q))
-                fs, fb = profile.solve(magnification)
-                if not np.isfinite(fs) or not np.isfinite(fb):
-                    raise ValueError
-                values = (flux_np - (fs * magnification + fb)) / ferr_np
-                if not np.all(np.isfinite(values)):
-                    raise ValueError
-                return values
+                return profile.residual(magnification)
             except Exception:
                 return np.full(time_np.size, 1.0e50, dtype=float)
 
@@ -678,14 +732,11 @@ class FSPLFitter:
                 tau, u, rho, partials = model_partials(z, q)
                 magnification, dA_du, dA_drho = partials[:3]
                 slope = dA_du / np.maximum(u, 1e-12)
-                gradient = np.empty((u.size, q.size), dtype=float, order="F")
-                gradient[:, 0] = -slope * tau / max(q[1], 1e-12)
-                gradient[:, 1] = -slope * tau * tau
-                gradient[:, 2] = slope * q[2]
-                gradient[:, 3] = dA_drho * rho if rho > 1e-12 and -50 < q[3] < 10 else 0.
+                scales = (rho if rho > 1e-12 and -50 < q[3] < 10 else 0.,)
                 if self.fit_limb_darkening:
-                    gradient[:, 4] = partials[3] * (6/(2+z[4])**2)
-                value = profile.jacobian(magnification, gradient)
+                    scales += (6/(2+z[4])**2,)
+                value = profile.trajectory_jacobian(
+                    magnification, tau, slope, max(q[1], 1e-12), q[2], partials[2:], scales)
                 if not np.isfinite(value).all():
                     raise ValueError
                 return value
@@ -729,7 +780,7 @@ class FSPLFitter:
                 retry_count = 1
         if retry_count:
             result.message = f"{result.message}; basin_retry={retry_count}"
-        return self._make_fit(time_np, flux_np, ferr_np, q, result, numpy_result=numpy_result)
+        return self._make_fit(time_np, flux_np, ferr_np, q, result, numpy_result=numpy_result, profile=profile)
 
     def _automatic_initial_guesses(
         self,
