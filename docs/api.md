@@ -65,24 +65,8 @@ enables JAX 64-bit mode.
 
 ### Parallax
 
-Supply sky coordinates in degrees and a reference epoch in the same time
-convention as the observations. The default uses full JD and the bundled
-Earth ephemeris. For times expressed as JD minus 2450000, for example, use:
-
-```python
-from singlelensfitter import PSPLParallaxFitter, TimeSpec
-
-fitter = PSPLParallaxFitter(ra_deg, dec_deg, tref,
-                            time_spec=TimeSpec(scale="jd", offset=2450000))
-fit = fitter.fit(time, flux, ferr)
-```
-
-For a satellite's geocentric offsets, pass `geometry="space"` and
-`satellite_or_observer_ephemeris=Ephemeris(times, xyz, origin="earth",
-time_spec=spec)`. Use ICRF/J2000 Cartesian positions shaped (N, 3) in AU
-and set `spec` to the ephemeris time convention. The ephemeris must cover
-the requested epochs. Parallax results include optimizer and ephemeris
-information in `fit.diagnostics`.
+See the [parallax fitting guide](parallax.md) for annual and satellite examples,
+time and ephemeris conventions, automatic starts, and weak-signal screening.
 
 ### Repeated fits with different masks
 

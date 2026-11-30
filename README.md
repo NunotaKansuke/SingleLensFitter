@@ -39,4 +39,3 @@ On three simulated events from [RMDC26](https://rges-pit.org/data-challenge/data
 2.49–4.96 ms on one CPU core.
 
 [RMDC26 benchmark results and light curves](benchmarks/comparison.md#rmdc26-seeded-fits)
-· [OGLE benchmark](benchmarks/README.md)
