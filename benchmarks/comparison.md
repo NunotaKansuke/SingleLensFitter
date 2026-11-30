@@ -8,9 +8,9 @@ Three RMDC26 events, about 7,700 F146 observations each, with the same starting 
 
 | RMDC event · model | SingleLensFitter | VBM + finite-difference LM | MulensModel + finite-difference LM | pyLIMA TRFfit | singlens + autodiff LM |
 |---|---:|---:|---:|---:|---:|
-| 30834 · PSPL | 3.81 | 13.05 | 15.85 | 20.04 | 3.81 |
-| 123526 · FSPL | 37.74 | 34.04 | 417.18 | 210.20 | 37.74 |
-| 236625 · FSPL | 17.32 | 29.36 | 551.86 | 253.09 | 17.32 |
+| 30834 · PSPL | 1.32 | 13.05 | 15.85 | 20.04 | 3.81 |
+| 123526 · FSPL | 2.46 | 34.04 | 417.18 | 210.20 | 37.74 |
+| 236625 · FSPL | 3.56 | 29.36 | 551.86 | 253.09 | 17.32 |
 
 <details>
 <summary>Data, timing and package settings</summary>
