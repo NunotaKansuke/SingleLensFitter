@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional, Sequence
 
 import numpy as np
 from scipy import fft as scipy_fft
+
+try:
+    from ._vbm_cpp import _template_peaks
+except ImportError:
+    _template_peaks = None
 
 
 __all__ = [
@@ -14,6 +20,42 @@ __all__ = [
     "PSPLFFTSearchResult",
     "pspl_excess_magnification",
 ]
+
+
+def _template_spectra(templates, nfft, workers):
+    fft_templates = scipy_fft.dct(
+        templates, type=1,
+        n=nfft//2+1,
+        axis=-1,
+        workers=workers,
+    )
+    fft_templates2 = scipy_fft.dct(
+        np.square(templates), type=1,
+        n=nfft//2+1,
+        axis=-1,
+        workers=workers,
+    )
+    return fft_templates, fft_templates2
+
+
+def _point_spectra(lags, u0_values, tE_value, nfft, workers):
+    u0_rows = np.asarray(u0_values, dtype=float).reshape(-1, 1)
+    source_x = lags.reshape(1, -1) / tE_value
+    u = np.hypot(u0_rows, source_x)
+    u2 = np.square(u)
+    root = np.hypot(u, 2.0)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        templates = 4.0 / (u * root * (u2 + 2.0 + u * root))
+    templates = np.nan_to_num(templates, nan=0.0, posinf=0.0, neginf=0.0)
+
+    return _template_spectra(templates, nfft, workers)
+
+
+@lru_cache(maxsize=64)
+def _cached_point_spectra(size, grid_dt, u0_values, tE, nfft, workers):
+    # Only the lag grid and lens geometry enter these two real spectra.
+    lags = np.arange(size, dtype=float) * grid_dt
+    return _point_spectra(lags, u0_values, tE, nfft, workers)
 
 
 def pspl_excess_magnification(lag, u0: float, teff: float) -> np.ndarray:
@@ -389,12 +431,14 @@ class PSPLFFTScanner:
         ranked: list[PSPLFFTCandidate] = []
         best_profile: Optional[PSPLFFTProfile] = None
         best_candidate: Optional[PSPLFFTCandidate] = None
+        peaks_only = peaks_value == 1 and _template_peaks is not None
         for tE_value in tE_values:
             profiles = self._scan_prepared_tE_batch(
-                prepared,
-                u0_values=u0_values,
-                tE=float(tE_value),
+                prepared, u0_values=u0_values, tE=float(tE_value), peaks_only=peaks_only,
             )
+            if peaks_only:
+                ranked.extend(candidate for _, candidate in profiles)
+                continue
             for profile in profiles:
                 for index in self._peak_indices(profile, peaks_value):
                     candidate = profile.candidate(index)
@@ -408,6 +452,11 @@ class PSPLFFTScanner:
         best = ranked[0] if ranked else None
         if best is None:
             best_profile = None
+        elif peaks_only:
+            best_profile = self._scan_prepared_tE_batch(
+                prepared, u0_values=u0_values, tE=best.tE,
+                profile_row=int(np.flatnonzero(u0_values == best.u0)[0]),
+            )[0]
         elif best_candidate is None or (
             best.u0 != best_candidate.u0
             or best.tE != best_candidate.tE
@@ -542,8 +591,9 @@ class PSPLFFTScanner:
         source_numerator = np.maximum(sxy, 0.0) if self.positive_source else sxy
         fs = np.zeros(n_grid, dtype=float)
         delta_chi2 = np.zeros(n_grid, dtype=float)
-        fs[valid] = source_numerator[valid] / sxx[valid]
-        delta_chi2[valid] = np.square(source_numerator[valid]) / sxx[valid]
+        np.divide(source_numerator, sxx, out=fs, where=valid)
+        np.square(source_numerator, out=delta_chi2, where=valid)
+        np.divide(delta_chi2, sxx, out=delta_chi2, where=valid)
         delta_chi2 = np.clip(delta_chi2, 0.0, max(prepared.null_chi2, 0.0))
 
         f0 = prepared.mean_flux - fs * qx / prepared.total_weight
@@ -571,43 +621,49 @@ class PSPLFFTScanner:
         *,
         u0_values: np.ndarray,
         tE: float,
-    ) -> tuple[PSPLFFTProfile, ...]:
+        peaks_only=False,
+        profile_row=None,
+    ):
         """Return all source-plane ``u0`` rows for one ``tE`` in one FFT batch."""
         tE_value = self._positive_scalar(tE, "tE")
-        u0_rows = np.asarray(u0_values, dtype=float).reshape(-1, 1)
-        source_x = prepared.lags.reshape(1, -1) / tE_value
-        u = np.hypot(u0_rows, source_x)
-        u2 = np.square(u)
-        root = np.hypot(u, 2.0)
-        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-            templates = 4.0 / (u * root * (u2 + 2.0 + u * root))
-        templates = np.nan_to_num(templates, nan=0.0, posinf=0.0, neginf=0.0)
+        workers = self._batch_workers(prepared)
+        # Bound retained spectra to 32 MiB across all scanners. Large or
+        # unusual banks still use the same transforms without retaining them.
+        if len(u0_values) * (prepared.nfft // 2 + 1) <= 32768:
+            spectra = _cached_point_spectra(
+                prepared.lags.size, prepared.grid_dt, tuple(u0_values),
+                tE_value, prepared.nfft, workers,
+            )
+        else:
+            spectra = _point_spectra(prepared.lags, u0_values, tE_value, prepared.nfft, workers)
+        if profile_row is not None:
+            row = slice(profile_row, profile_row + 1)
+            spectra = tuple(values[row] for values in spectra)
+            u0_values = u0_values[row]
+        return self._profile_spectra(prepared, spectra, u0_values, tE_value, workers, peaks_only)
 
-        return self._profile_template_batch(prepared, templates, u0_values, tE_value)
-
-    def _profile_template_batch(self, prepared, templates, u0_values, timescales):
-        """Profile fluxes at all peak times for a batch of even excess-flux templates."""
-        row_timescales = np.broadcast_to(timescales, (len(u0_values),))
+    def _batch_workers(self, prepared):
         # Thread-pool dispatch costs more than the FFT itself for small grids.
         # Keep the default ``-1`` adaptive, while honoring an explicit positive
         # worker count at every size.
-        workers = (
+        return (
             1
             if self.fft_workers < 0 and prepared.nfft < 32_768
             else self.fft_workers
         )
-        fft_templates = scipy_fft.dct(
-            templates, type=1,
-            n=prepared.nfft//2+1,
-            axis=-1,
-            workers=workers,
-        )
-        fft_templates2 = scipy_fft.dct(
-            np.square(templates), type=1,
-            n=prepared.nfft//2+1,
-            axis=-1,
-            workers=workers,
-        )
+
+    def _template_candidates(self, prepared, templates, u0_values, timescales):
+        workers = self._batch_workers(prepared)
+        spectra = _template_spectra(templates, prepared.nfft, workers)
+        if _template_peaks is not None:
+            return self._profile_spectra(prepared, spectra, u0_values, timescales, workers, True)
+        profiles = self._profile_spectra(prepared, spectra, u0_values, timescales, workers, False)
+        return tuple((row, profile.candidate(index)) for row, profile in enumerate(profiles)
+                     for index in self._peak_indices(profile, 1))
+
+    def _profile_spectra(self, prepared, spectra, u0_values, timescales, workers, peaks_only):
+        row_timescales = np.broadcast_to(timescales, (len(u0_values),))
+        fft_templates, fft_templates2 = spectra
         crop = prepared.crop
         qx = scipy_fft.irfft(
             fft_templates * prepared.fft_weights[None, :],
@@ -628,6 +684,20 @@ class PSPLFFTScanner:
             workers=workers,
         )[:, crop]
 
+        if peaks_only:
+            peaks = _template_peaks(qx, qxx, sxy, prepared.total_weight, prepared.mean_flux,
+                                    prepared.null_chi2, self.singular_rtol, self.positive_source)
+            return tuple(
+                (row, PSPLFFTCandidate(
+                    t0=float(prepared.t0_grid[index]), grid_index=index,
+                    u0=float(u0_values[row]), tE=float(row_timescales[row]),
+                    teff=float(u0_values[row] * row_timescales[row]),
+                    fs=fs, f0=f0, fb=f0 - fs, delta_chi2=score,
+                    chi2=max(prepared.null_chi2 - score, 0.),
+                ))
+                for row, index, fs, f0, score in peaks
+            )
+
         sxx = qxx - np.square(qx) / prepared.total_weight
         scale = np.maximum(1.0, np.max(np.abs(qxx), axis=1, keepdims=True))
         valid = np.isfinite(sxx) & np.isfinite(sxy) & (sxx > self.singular_rtol * scale)
@@ -635,8 +705,9 @@ class PSPLFFTScanner:
 
         fs = np.zeros_like(sxx)
         delta_chi2 = np.zeros_like(sxx)
-        fs[valid] = source_numerator[valid] / sxx[valid]
-        delta_chi2[valid] = np.square(source_numerator[valid]) / sxx[valid]
+        np.divide(source_numerator, sxx, out=fs, where=valid)
+        np.square(source_numerator, out=delta_chi2, where=valid)
+        np.divide(delta_chi2, sxx, out=delta_chi2, where=valid)
         delta_chi2 = np.clip(delta_chi2, 0.0, max(prepared.null_chi2, 0.0))
         f0 = prepared.mean_flux - fs * qx / prepared.total_weight
         fb = f0 - fs
@@ -663,6 +734,12 @@ class PSPLFFTScanner:
     @staticmethod
     def _peak_indices(profile: PSPLFFTProfile, count: int) -> np.ndarray:
         score = profile.delta_chi2
+        if count == 1 and score.size:
+            # The global maximum is a local maximum. The stable reverse
+            # ordering below breaks equal scores in favor of the last index.
+            index = score.size - 1 - int(np.argmax(score[::-1]))
+            if profile.valid[index] and np.isfinite(score[index]) and score[index] > 0:
+                return np.array([index])
         valid = profile.valid & np.isfinite(score)
         if score.size == 0 or not np.any(valid):
             return np.empty(0, dtype=int)

@@ -554,32 +554,37 @@ PyObject* flux_residual(PyObject*, PyObject* args) {
     return Py_BuildValue("Nddd", out, fs, fb, denom);
 }
 
-// Evaluate the point-source trajectory and its radial derivative together.
-PyObject* pspl_trajectory(PyObject*, PyObject* args) {
+// Materialize only the quantities each source model needs for its Jacobian.
+template<bool finite>
+PyObject* lens_trajectory(PyObject*, PyObject* args) {
     PyObject* epochs;
     double t0, te, u0;
     if (!PyArg_ParseTuple(args, "Oddd", &epochs, &t0, &te, &u0)) return nullptr;
     auto input = as_double_array(epochs);
     if (!input) return nullptr;
     npy_intp n = PyArray_SIZE(input);
-    npy_intp dims[] = {3, n};
+    npy_intp dims[] = {finite ? 2 : 3, n};
     auto output = reinterpret_cast<PyArrayObject*>(PyArray_SimpleNew(2, dims, NPY_DOUBLE));
     if (!output) {
         Py_DECREF(input);
         return nullptr;
     }
     const auto time = static_cast<const double*>(PyArray_DATA(input));
-    auto mag = static_cast<double*>(PyArray_DATA(output));
-    auto tau = mag + n;
+    auto values = static_cast<double*>(PyArray_DATA(output));
+    auto tau = values + n;
     auto slope = tau + n;
     for (npy_intp i = 0; i < n; ++i) {
         tau[i] = (time[i] - t0) / te;
+        if constexpr (finite) {
+            values[i] = std::sqrt(tau[i]*tau[i] + u0*u0);
+            continue;
+        }
         const double u2 = std::max(tau[i] * tau[i] + u0 * u0, 1e-24);
         // Use a single square root in the ordinary range. Split the
         // product for very large separations to avoid intermediate overflow.
         const double inv_root = u2 < 1e150 ? 1 / std::sqrt(u2 * (u2 + 4)) :
                                 (1 / std::sqrt(u2)) / std::sqrt(u2 + 4);
-        mag[i] = (u2 + 2) * inv_root;
+        values[i] = (u2 + 2) * inv_root;
         slope[i] = -8 * inv_root * inv_root * inv_root;
     }
     Py_DECREF(input);
@@ -654,9 +659,69 @@ PyObject* trajectory_jacobian(PyObject*, PyObject* args) {
     return reinterpret_cast<PyObject*>(out);
 }
 
+// The automatic search needs only the highest positive score of each row.
+// The inverse FFT buffers are cropped views, so their row strides can exceed n.
+PyObject* template_peaks(PyObject*, PyObject* args) {
+    PyArrayObject *qx, *qxx, *sxy;
+    double weight, mean, null_chi2, rtol;
+    int positive;
+    if (!PyArg_ParseTuple(args, "O!O!O!ddddp", &PyArray_Type, &qx, &PyArray_Type, &qxx,
+                          &PyArray_Type, &sxy, &weight, &mean, &null_chi2, &rtol, &positive))
+        return nullptr;
+    for (auto a : {qx, qxx, sxy}) {
+        if (PyArray_NDIM(a) != 2 || PyArray_TYPE(a) != NPY_DOUBLE ||
+            !PyArray_ISALIGNED(a) || !PyArray_ISNOTSWAPPED(a) ||
+            PyArray_STRIDE(a, 1) != sizeof(double) || !PyArray_SAMESHAPE(qx, a)) {
+            PyErr_SetString(PyExc_ValueError, "expected matching row-contiguous float64 matrices");
+            return nullptr;
+        }
+    }
+    const npy_intp rows = PyArray_DIM(qx, 0), n = PyArray_DIM(qx, 1);
+    PyObject* peaks = PyList_New(0);
+    if (!peaks) return nullptr;
+    for (npy_intp row = 0; row < rows; ++row) {
+        const auto x = static_cast<const double*>(PyArray_GETPTR2(qx, row, 0));
+        const auto xx = static_cast<const double*>(PyArray_GETPTR2(qxx, row, 0));
+        const auto xy = static_cast<const double*>(PyArray_GETPTR2(sxy, row, 0));
+        double scale = 1.;
+        for (npy_intp i = 0; i < n; ++i) {
+            if (!std::isfinite(xx[i])) { scale = INFINITY; break; }
+            scale = std::max(scale, std::abs(xx[i]));
+        }
+        double best = 0., denominator = 0.;
+        npy_intp index = -1;
+        for (npy_intp i = 0; i < n; ++i) {
+            if (positive && xy[i] <= 0.) continue;
+            const double d = xx[i] - (x[i]*x[i])/weight;
+            if (!(d > rtol*scale) || !std::isfinite(d) || !std::isfinite(xy[i])) continue;
+            const double score = std::min(xy[i]*xy[i]/d, null_chi2);
+            // The stable reverse ordering of equal peaks favors the last index.
+            if (score > 0. && score >= best) {
+                best = score;
+                index = i;
+                denominator = d;
+            }
+        }
+        if (index < 0) continue;
+        const double fs = xy[index]/denominator;
+        const double f0 = mean - fs*x[index]/weight;
+        PyObject* item = Py_BuildValue("nnddd", static_cast<Py_ssize_t>(row),
+                                       static_cast<Py_ssize_t>(index), fs, f0, best);
+        if (!item || PyList_Append(peaks, item) < 0) {
+            Py_XDECREF(item);
+            Py_DECREF(peaks);
+            return nullptr;
+        }
+        Py_DECREF(item);
+    }
+    return peaks;
+}
+
 PyMethodDef methods[] = {
+    {"_template_peaks", template_peaks, METH_VARARGS, "Profile the best peak per template."},
     {"_flux_residual", flux_residual, METH_VARARGS, "Profile fluxes and compute residuals."},
-    {"_pspl_trajectory", pspl_trajectory, METH_VARARGS, "Evaluate point-source magnification and trajectory derivatives."},
+    {"_fspl_trajectory", lens_trajectory<true>, METH_VARARGS, "Evaluate lens separation and scaled time."},
+    {"_pspl_trajectory", lens_trajectory<false>, METH_VARARGS, "Evaluate point-source magnification and trajectory derivatives."},
     {"_trajectory_jacobian", trajectory_jacobian, METH_VARARGS, "Profile rectilinear lens derivatives."},
     {"_profiled_columns", profiled_columns, METH_VARARGS, "Apply flux-profile derivatives."},
 #ifdef SINGLELENSFITTER_XLA_FFI

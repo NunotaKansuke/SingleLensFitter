@@ -51,19 +51,18 @@ def fft_seeds(time, flux, ferr, fitter, config):
         lags = data.lags / width
         templates = [np.interp(lags, x, excess, right=0.) for x, excess in curves]
         templates.append(pspl_excess_magnification(data.lags, point_u0, width))
-        profiles = scanner._profile_template_batch(
+        candidates = scanner._template_candidates(
             data, np.stack(templates), np.r_[impacts, point_u0],
             np.r_[width / radii, width / point_u0],
         )
         # The point-source profile has no radius. Start its continuous FSPL
         # fit outside transit with a positive, freely varying source radius.
-        for row, (profile, rho) in enumerate(zip(profiles, np.r_[radii, point_u0 / 4])):
-            for index in scanner._peak_indices(profile, 1):
-                candidate = profile.candidate(index)
-                bank = ranked if row < len(radii) else point_ranked
-                bank.append(candidate)
-                seeds[candidate] = np.array([candidate.t0, candidate.tE,
-                                             candidate.u0, np.log(rho)])
+        for row, candidate in candidates:
+            is_point = row == len(radii)
+            rho = point_u0 / 4 if is_point else radii[row]
+            bank = point_ranked if is_point else ranked
+            bank.append(candidate)
+            seeds[candidate] = np.array([candidate.t0, candidate.tE, candidate.u0, np.log(rho)])
     ranked.sort(key=lambda c: c.delta_chi2, reverse=True)
     selected = filter_pspl_fft_candidates(ranked, time_np=time, flux_np=flux,
                                           limit=limit, config=config)

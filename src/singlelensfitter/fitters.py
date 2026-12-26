@@ -462,7 +462,8 @@ class PSPLFitter:
 
         def model(z):
             nonlocal cached_z, cached_model
-            if cached_z is None or not np.array_equal(z, cached_z):
+            key = z.tobytes()
+            if key != cached_z:
                 t0, te, u0 = self._decode(z)
                 te = max(te, 1e-12)
                 if hasattr(_vbm_cpp, "_pspl_trajectory"):
@@ -474,7 +475,7 @@ class PSPLFitter:
                     magnification = (u2 + 2) / root
                     slope = -8 / (root*u2*(u2 + 4))
                 cached_model = magnification, tau, slope, te
-                cached_z = z.copy()
+                cached_z = key
             return cached_model
 
         def residual(z):
@@ -703,9 +704,14 @@ class FSPLFitter:
         def model_partials(z, q):
             # SciPy requests the residual and Jacobian at the same accepted step.
             nonlocal cached_z, cached_partials
-            if cached_z is None or not np.array_equal(z, cached_z):
-                tau = (fit_time - q[0]) / max(q[1], 1e-12)
-                u = np.sqrt(tau*tau + q[2]*q[2])
+            key = z.tobytes()
+            if key != cached_z:
+                te = max(q[1], 1e-12)
+                if hasattr(_vbm_cpp, "_fspl_trajectory"):
+                    u, tau = _vbm_cpp._fspl_trajectory(fit_time, q[0], te, q[2])
+                else:
+                    tau = (fit_time - q[0]) / te
+                    u = np.sqrt(tau*tau + q[2]*q[2])
                 rho = _espl_radius(q[3])
                 partials = _cpp_fspl_magnification_gradient(
                     u, rho, espl_table_path=self.espl_table_path,
@@ -714,7 +720,7 @@ class FSPLFitter:
                     coefficient_gradient=self.fit_limb_darkening,
                 )
                 cached_partials = tau, u, rho, partials
-                cached_z = z.copy()
+                cached_z = key
             return cached_partials
 
         def residual(z):

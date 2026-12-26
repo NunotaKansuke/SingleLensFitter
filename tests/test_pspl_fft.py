@@ -266,3 +266,37 @@ def test_t0_hint_selects_the_requested_brightening():
 
     assert abs(free.params[0] - (-80.0)) < 2.0
     assert abs(hinted.params[0] - 90.0) < 2.0
+
+
+def test_template_reuse_recomputes_flux_profile_for_each_light_curve():
+    scanner = PSPLFFTScanner(grid_dt=0.125)
+    time = np.arange(257) * 0.125
+    for center, amplitude, offset in [(8., 1., 0.), (21., 2., 2459000.)]:
+        err = np.linspace(0.03, 0.06, time.size) * amplitude
+        flux = 3. + amplitude * pspl_excess_magnification(time - center, 0.25, 1.)
+        result = scanner.search_tE(time + offset, flux, err, u0_grid=[0.25], tE_grid=[4.])
+        assert result.best.t0 == pytest.approx(center + offset, rel=0., abs=1e-9)
+        assert result.best.fs == pytest.approx(amplitude)
+        assert result.best.f0 == pytest.approx(3.)
+
+
+@pytest.mark.parametrize("positive_source", [True, False])
+def test_single_peak_search_matches_full_profiles(monkeypatch, positive_source):
+    from singlelensfitter import pspl_fft
+
+    if pspl_fft._template_peaks is None:
+        pytest.skip("Native template scoring is unavailable")
+    rng = np.random.default_rng(817)
+    time = np.sort(rng.uniform(0, 25, 300))
+    flux = rng.normal(size=time.size)
+    err = rng.uniform(0.1, 0.6, size=time.size)
+    scanner = PSPLFFTScanner(grid_dt=0.07, positive_source=positive_source)
+    grid = dict(u0_grid=[0.003, 0.1, 0.5], tE_grid=[0.1, 2., 10.], top_k=9)
+    actual = scanner.search_tE(time, flux, err, **grid)
+    monkeypatch.setattr(pspl_fft, "_template_peaks", None)
+    reference = scanner.search_tE(time, flux, err, **grid)
+    assert len(actual.candidates) == len(reference.candidates)
+    for candidate, expected in zip(actual.candidates, reference.candidates):
+        assert candidate.grid_index == expected.grid_index
+        assert vars(candidate) == pytest.approx(vars(expected))
+    np.testing.assert_allclose(actual.best_profile.chi2, reference.best_profile.chi2)
