@@ -5,16 +5,16 @@ import numpy as np
 import pytest
 import jax.numpy as jnp
 
-from singlelensfitter import (
+from singopt import (
     FSPLFitter,
     ParallaxEvaluator,
     PSPLParallaxFitter,
     FSPLParallaxFitter,
 )
-import singlelensfitter.magnification as magnification
-from singlelensfitter.singlelens_model import A_pspl_space_parallax_func
-from singlelensfitter import parallax
-from singlelensfitter.trajectory import (
+import singopt.magnification as magnification
+from singopt.singlelens_model import A_pspl_space_parallax_func
+from singopt import parallax
+from singopt.trajectory import (
     make_space_parallax_projector,
     u_space_parallax_tau_beta,
 )
@@ -83,7 +83,7 @@ def test_space_parallax_projector_adds_satellite_offsets():
 
 
 def test_annual_projector_honors_explicit_reduced_time_offset():
-    from singlelensfitter.trajectory import make_parallax_projector
+    from singopt.trajectory import make_parallax_projector
 
     offset = 2_460_000.0
     full_tref = 2_459_000.0

@@ -1,4 +1,4 @@
-# How SingleLensFitter fits a light curve
+# How SingOpt fits a light curve
 
 ## Finding starting parameters with an FFT
 
@@ -62,7 +62,7 @@ Across templates, the fitter keeps high-scoring candidates supported by nearby
 observations. The shift supplies $t_0$ and the template supplies the starting
 geometry: $t_E,u_0$ for a point source, or $\rho,u_0/\rho,t_\star=\rho t_E$
 for a finite source. The finite-source search also tests point-source templates.
-[FFT scoring](../src/singlelensfitter/pspl_fft.py) · [Finite-source templates](../src/singlelensfitter/fspl_fft.py)
+[FFT scoring](../src/singopt/pspl_fft.py) · [Finite-source templates](../src/singopt/fspl_fft.py)
 
 ## Refining the fit at the observed times
 
@@ -75,7 +75,7 @@ The standard rectilinear fit uses Levenberg–Marquardt with a Jacobian that acc
 for the fitted fluxes. Fitting the limb-darkening coefficient uses a bounded
 trust-region solver. If the initial finite-source fits fail to converge or leave
 a large $\chi^2$, the fitter also tries starts based on the observed event width.
-Supplying an explicit start skips the FFT search. [Fitter implementation](../src/singlelensfitter/fitters.py)
+Supplying an explicit start skips the FFT search. [Fitter implementation](../src/singopt/fitters.py)
 
 ## Finite sources and linear limb darkening
 
@@ -98,4 +98,4 @@ The numerical kernel uses piecewise polynomial tables to evaluate values and
 derivatives with respect to separation $u$ and radius $\rho$. Near limb contact
 ($u=\rho$), where the slope changes sharply, it uses dedicated limb calculations
 and direct integration where needed. In transition regions it blends the values
-and differentiates the blend. [Magnification kernel](../src/singlelensfitter/cpp/vbm_magnification.hpp) · [Limb-darkened basis](../src/singlelensfitter/cpp/linear_limb_darkening.hpp)
+and differentiates the blend. [Magnification kernel](../src/singopt/cpp/vbm_magnification.hpp) · [Limb-darkened basis](../src/singopt/cpp/linear_limb_darkening.hpp)

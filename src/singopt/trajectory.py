@@ -5,7 +5,7 @@ from jax import jit
 from functools import lru_cache
 from importlib import resources
 
-import singlelensfitter.parallax as parallax
+import singopt.parallax as parallax
 
 
 @jit
@@ -26,7 +26,7 @@ def u_rectilinear(t0, tE, u0, t):
 _EPH = None
 
 def _load_earth_orbital_parallax_array():
-    p = resources.files("singlelensfitter.data").joinpath("earth_orbital_parallax_table.txt")
+    p = resources.files("singopt.data").joinpath("earth_orbital_parallax_table.txt")
     return parallax.load_horizons_vectors_file(str(p))
 
 def get_heliocentric_ephemeris():

@@ -242,8 +242,8 @@ def load_cartesian_ephemeris(path: str | Path, *, origin: str, time_spec: TimeSp
 def _require_native() -> object:
     if _parallax_cpp is None:
         raise ImportError(
-            "Native parallax backend is unavailable. Install singlelensfitter with the "
-            "VBMicrolensing development sources (singlelensfitter[vbm]) and rebuild."
+            "Native parallax backend is unavailable. Install singopt with the "
+            "VBMicrolensing development sources and rebuild."
         )
     return _parallax_cpp
 
@@ -1016,7 +1016,7 @@ def _earth_vectors(path: str, modified_ns: int, size: int) -> np.ndarray:
 
 def default_earth_ephemeris(*, time_spec: TimeSpec = TimeSpec()) -> Ephemeris:
     from importlib import resources
-    path = resources.files("singlelensfitter.data").joinpath("earth_orbital_parallax_table.txt")
+    path = resources.files("singopt.data").joinpath("earth_orbital_parallax_table.txt")
     info = os.stat(str(path))
     table = _earth_vectors(str(path), info.st_mtime_ns, info.st_size).copy()
     return Ephemeris(table[:, 0], table[:, 1:4], table[:, 4:7], origin="sun", time_spec=time_spec)

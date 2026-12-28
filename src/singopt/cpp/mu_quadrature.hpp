@@ -3,7 +3,7 @@
 #include "source_limb.hpp"
 #include <algorithm>
 
-namespace singlelensfitter {
+namespace singopt {
 
 struct SourceMoment {
     double value = 0;
@@ -185,4 +185,4 @@ inline SourceMoment direct_mu_moment(double u, double rho) {
     return near_mu_moment<derivatives, 32>(u, rho);
 }
 
-}  // namespace singlelensfitter
+}  // namespace singopt

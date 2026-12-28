@@ -3,7 +3,7 @@
 #include "mu_quadrature.hpp"
 #include "uniform_table_data.hpp"
 
-namespace singlelensfitter {
+namespace singopt {
 
 template<bool derivatives>
 inline LimbIntegral uniform_limb(double delta, double rho) {
@@ -83,4 +83,4 @@ inline LimbIntegral uniform_limb(double delta, double rho) {
     return table;
 }
 
-}  // namespace singlelensfitter
+}  // namespace singopt

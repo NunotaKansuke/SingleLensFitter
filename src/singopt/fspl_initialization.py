@@ -143,7 +143,7 @@ def _legacy_fspl_template_initial_guesses(
     PSPL fluxes, or a nuisance-subspace projection.
 
     The default ``compiled`` backend calls the same canonical
-    :class:`~singlelensfitter.fitters.FSPLFitter` ``ESPLMag2`` path used by the
+    :class:`~singopt.fitters.FSPLFitter` ``ESPLMag2`` path used by the
     subsequent nonlinear fit.  ``native`` and ``microjax`` are retained for
     explicit cross-checks.
     """

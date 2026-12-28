@@ -9,8 +9,8 @@ from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext as _build_ext
 
 
-VBM_CPP_SOURCE = Path("src/singlelensfitter/_vbm_cpp.cpp")
-PARALLAX_CPP_SOURCE = Path("src/singlelensfitter/_parallax_cpp.cpp")
+VBM_CPP_SOURCE = Path("src/singopt/_vbm_cpp.cpp")
+PARALLAX_CPP_SOURCE = Path("src/singopt/_parallax_cpp.cpp")
 
 
 def _find_vbm_sources() -> tuple[Path, Path] | None:
@@ -44,7 +44,7 @@ def _compile_and_link_args() -> tuple[list[str], list[str]]:
         # OpenMP pragmas so they do not depend on the Homebrew libomp version
         # or on a particular macOS deployment target.  Local source builds
         # keep OpenMP enabled unless this switch is set explicitly.
-        if os.environ.get("SINGLELENSFITTER_DISABLE_OPENMP", "").lower() in {"1", "true", "yes"}:
+        if os.environ.get("SINGOPT_DISABLE_OPENMP", "").lower() in {"1", "true", "yes"}:
             return ["-O3", "-fno-math-errno", "-std=c++17"], []
         return ["-O3", "-fno-math-errno", "-std=c++17", "-Xpreprocessor", "-fopenmp"], ["-lomp"]
     return ["-O3", "-fno-math-errno", "-std=c++17", "-fopenmp"], ["-fopenmp"]
@@ -63,18 +63,18 @@ class build_ext(_build_ext):
         vbm_sources = _find_vbm_sources()
         if vbm_sources is None:
             raise RuntimeError(
-                "VBMicrolensing C++ sources are required to build singlelensfitter's "
+                "VBMicrolensing C++ sources are required to build singopt's "
                 "native FSPL/parallax backend. Install VBMicrolensing>=5.5 or set "
                 "VBMICROLENSING_SOURCE_DIR."
             )
         _, vbm_include = vbm_sources
         compile_args, link_args = _compile_and_link_args()
         for ext in self.extensions:
-            if ext.name in {"singlelensfitter._vbm_cpp", "singlelensfitter._parallax_cpp"}:
+            if ext.name in {"singopt._vbm_cpp", "singopt._parallax_cpp"}:
                 ext.include_dirs = list(ext.include_dirs or []) + [str(vbm_include)]
-            if ext.name == "singlelensfitter._vbm_cpp" and os.environ.get("SINGLELENSFITTER_XLA_INCLUDE"):
-                ext.include_dirs.append(os.environ["SINGLELENSFITTER_XLA_INCLUDE"])
-                ext.define_macros.append(("SINGLELENSFITTER_XLA_FFI", "1"))
+            if ext.name == "singopt._vbm_cpp" and os.environ.get("SINGOPT_XLA_INCLUDE"):
+                ext.include_dirs.append(os.environ["SINGOPT_XLA_INCLUDE"])
+                ext.define_macros.append(("SINGOPT_XLA_FFI", "1"))
             ext.extra_compile_args = list(ext.extra_compile_args or []) + compile_args
             ext.extra_link_args = list(ext.extra_link_args or []) + link_args
 
@@ -82,27 +82,27 @@ class build_ext(_build_ext):
             super().build_extensions()
         except Exception as exc:
             raise RuntimeError(
-                "Failed to build the singlelensfitter C++ extensions. "
+                "Failed to build the singopt C++ extensions. "
                 "Make sure a C++17 compiler and OpenMP runtime are available."
             ) from exc
 
 
 magnification_headers = [
-    "src/singlelensfitter/cpp/chebyshev_patch.hpp",
-    "src/singlelensfitter/cpp/uniform_limb_table.hpp",
-    "src/singlelensfitter/cpp/uniform_table_data.hpp",
-    "src/singlelensfitter/cpp/mu_quadrature.hpp",
-    "src/singlelensfitter/cpp/mu_table_data.hpp",
-    "src/singlelensfitter/cpp/linear_limb_darkening.hpp",
-    "src/singlelensfitter/cpp/source_limb.hpp",
-    "src/singlelensfitter/cpp/vbm_magnification.hpp",
+    "src/singopt/cpp/chebyshev_patch.hpp",
+    "src/singopt/cpp/uniform_limb_table.hpp",
+    "src/singopt/cpp/uniform_table_data.hpp",
+    "src/singopt/cpp/mu_quadrature.hpp",
+    "src/singopt/cpp/mu_table_data.hpp",
+    "src/singopt/cpp/linear_limb_darkening.hpp",
+    "src/singopt/cpp/source_limb.hpp",
+    "src/singopt/cpp/vbm_magnification.hpp",
 ]
 extensions = []
 
 extensions.append(
     Extension(
-        "singlelensfitter._vbm_cpp",
-        [str(VBM_CPP_SOURCE), "src/singlelensfitter/vbm_library.cpp"],
+        "singopt._vbm_cpp",
+        [str(VBM_CPP_SOURCE), "src/singopt/vbm_library.cpp"],
         include_dirs=[np.get_include(), str(VBM_CPP_SOURCE.parent)],
         language="c++",
         depends=[str(VBM_CPP_SOURCE), *magnification_headers],
@@ -110,15 +110,15 @@ extensions.append(
 )
 extensions.append(
     Extension(
-        "singlelensfitter._parallax_cpp",
-        [str(PARALLAX_CPP_SOURCE), "src/singlelensfitter/vbm_library.cpp"],
+        "singopt._parallax_cpp",
+        [str(PARALLAX_CPP_SOURCE), "src/singopt/vbm_library.cpp"],
         include_dirs=[np.get_include(), str(PARALLAX_CPP_SOURCE.parent)],
         language="c++",
         depends=[
             str(PARALLAX_CPP_SOURCE),
-            "src/singlelensfitter/cpp/ephemeris.hpp",
-            "src/singlelensfitter/cpp/sky_projection.hpp",
-            "src/singlelensfitter/cpp/parallax_trajectory.hpp",
+            "src/singopt/cpp/ephemeris.hpp",
+            "src/singopt/cpp/sky_projection.hpp",
+            "src/singopt/cpp/parallax_trajectory.hpp",
             *magnification_headers,
         ],
     )

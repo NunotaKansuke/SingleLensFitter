@@ -6,7 +6,7 @@
 #include "VBMicrolensingLibrary.h"
 #include "cpp/vbm_magnification.hpp"
 
-#ifdef SINGLELENSFITTER_XLA_FFI
+#ifdef SINGOPT_XLA_FFI
 #include "xla/ffi/api/ffi.h"
 #endif
 
@@ -28,9 +28,9 @@ PyArrayObject* as_double_array(PyObject* object) {
 
 // Keep one evaluator per calling thread. Recheck the table on each call so
 // switching or updating a file also refreshes the private interpolation copy.
-singlelensfitter::VbmMagnification& batch_evaluator(const std::string& path,
+singopt::VbmMagnification& batch_evaluator(const std::string& path,
                                                     double tol, double reltol, double a) {
-    using singlelensfitter::VbmMagnification;
+    using singopt::VbmMagnification;
     struct Cache {
         std::string path;
         std::filesystem::file_time_type modified;
@@ -75,7 +75,7 @@ PyObject* finite_source_values(PyObject* args, PyObject* kwargs, bool light_curv
     if (
         PyArray_NDIM(u_array) != 1
         || !std::isfinite(rho)
-        || !(rho > 0.0) || rho > singlelensfitter::max_espl_rho
+        || !(rho > 0.0) || rho > singopt::max_espl_rho
         || !std::isfinite(tol)
         || !(tol > 0.0)
         || !std::isfinite(reltol)
@@ -162,7 +162,7 @@ PyObject* finite_source_magnification_gradient(
     }
     PyArrayObject* u_array = as_double_array(u_object);
     if (u_array == nullptr) return nullptr;
-    if (PyArray_NDIM(u_array) != 1 || !std::isfinite(rho) || !(rho > 0.0) || rho > singlelensfitter::max_espl_rho
+    if (PyArray_NDIM(u_array) != 1 || !std::isfinite(rho) || !(rho > 0.0) || rho > singopt::max_espl_rho
         || !std::isfinite(tol) || !(tol > 0.0)
         || !std::isfinite(reltol) || !(reltol > 0.0)) {
         PyErr_SetString(
@@ -337,7 +337,7 @@ PyObject* score_finite_source_seeds(
     }
 
     try {
-        singlelensfitter::VbmMagnification magnifier(true, table ? table : "", tol, reltol);
+        singopt::VbmMagnification magnifier(true, table ? table : "", tol, reltol);
 
         std::vector<double> magnifications(n_points);
         for (npy_intp seed_index = 0; seed_index < n_seeds; ++seed_index) {
@@ -349,8 +349,8 @@ PyObject* score_finite_source_seeds(
                 || seed[1] == 0.0) {
                 continue;
             }
-            const double rho = singlelensfitter::espl_radius_from_log(std::max(-50.0, seed[3]));
-            if (rho > singlelensfitter::max_espl_rho) continue;
+            const double rho = singopt::espl_radius_from_log(std::max(-50.0, seed[3]));
+            if (rho > singopt::max_espl_rho) continue;
             const double tE = std::abs(seed[1]);
             double weight_sum = 0.0;
             double weighted_magnification = 0.0;
@@ -430,7 +430,7 @@ PyObject* score_finite_source_seeds(
     return reinterpret_cast<PyObject*>(output);
 }
 
-#ifdef SINGLELENSFITTER_XLA_FFI
+#ifdef SINGOPT_XLA_FFI
 namespace ffi = xla::ffi;
 using Vector = ffi::BufferR1<ffi::F64>;
 using Scalar = ffi::BufferR0<ffi::F64>;
@@ -442,7 +442,7 @@ ffi::Error fspl_partials(Vector u, Scalar rho, Scalar a, ffi::Result<Vector> out
         return ffi::Error::InvalidArgument("Expected four FSPL outputs per separation and an ESPL table.");
     double* values = out->typed_data();
     const double r = *rho.typed_data(), coefficient = *a.typed_data();
-    if (!(r > 0 && r <= singlelensfitter::max_espl_rho && coefficient >= 0 && coefficient <= 1) ||
+    if (!(r > 0 && r <= singopt::max_espl_rho && coefficient >= 0 && coefficient <= 1) ||
         !std::all_of(u.typed_data(), u.typed_data()+n, [](double x){ return std::isfinite(x); })) {
         std::fill_n(values, 4*n, std::numeric_limits<double>::quiet_NaN());
         return ffi::Error::Success();
@@ -724,7 +724,7 @@ PyMethodDef methods[] = {
     {"_pspl_trajectory", lens_trajectory<false>, METH_VARARGS, "Evaluate point-source magnification and trajectory derivatives."},
     {"_trajectory_jacobian", trajectory_jacobian, METH_VARARGS, "Profile rectilinear lens derivatives."},
     {"_profiled_columns", profiled_columns, METH_VARARGS, "Apply flux-profile derivatives."},
-#ifdef SINGLELENSFITTER_XLA_FFI
+#ifdef SINGOPT_XLA_FFI
     {"fspl_ffi_capsule", fspl_ffi_capsule, METH_NOARGS, "CPU XLA handler for finite-source partials."},
 #endif
     {"fspl_light_curve", reinterpret_cast<PyCFunction>(finite_source_light_curve),
@@ -753,7 +753,7 @@ PyMethodDef methods[] = {
 PyModuleDef module = {
     PyModuleDef_HEAD_INIT,
     "_vbm_cpp",
-    "Compiled finite-source magnification backend for singlelensfitter.",
+    "Compiled finite-source magnification backend for singopt.",
     -1,
     methods,
 };

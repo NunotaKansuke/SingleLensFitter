@@ -66,6 +66,10 @@ except ImportError:  # pragma: no cover - dependency is declared by the package
     VBMicrolensing = None
 
 
+class SingularFluxError(RuntimeError):
+    """The sampled magnification cannot separate source and blend fluxes."""
+
+
 class _FluxProfile:
     """Weighted two-column regression with fixed observations during a fit."""
 
@@ -104,7 +108,9 @@ class _FluxProfile:
         return values if np.isfinite(values).all() else np.full_like(values, 1e50)
 
     def trajectory_jacobian(self, magnification, tau, slope, te, u0, extras=(), scales=()):
-        self.solve(magnification)
+        # Use the same reduction order even when LM requests the Jacobian first.
+        if self.magnification is not magnification:
+            self.residual(magnification)
         if hasattr(_vbm_cpp, "_trajectory_jacobian"):
             return _vbm_cpp._trajectory_jacobian(
                 tau, slope, te, u0, extras, scales, self.weighted_x, self.weighted_y,
@@ -309,8 +315,8 @@ def _cpp_fspl_magnification(
         raise ImportError("Rebuild the native extension for linear limb darkening.")
     if VBMicrolensing is None:
         raise ImportError(
-            "FSPL fitting requires the compiled singlelensfitter._vbm_cpp backend "
-            "or VBMicrolensing. Rebuild singlelensfitter after installation."
+            "FSPL fitting requires the compiled singopt._vbm_cpp backend "
+            "or VBMicrolensing. Rebuild singopt after installation."
         )
     vbm = VBMicrolensing.VBMicrolensing()
     vbm.Tol = float(tol)
@@ -400,7 +406,7 @@ class PSPLFitter:
             profile = _FluxProfile(flux, ferr)
         fs, fb = profile.solve(magnification)
         if not np.isfinite(fs) or not np.isfinite(fb):
-            raise RuntimeError("PSPL profiled flux solve is singular.")
+            raise SingularFluxError("PSPL profiled flux solve is singular.")
         model = fs * magnification + fb
         residual = flux - model
         normalized = residual / ferr
@@ -628,7 +634,7 @@ class FSPLFitter:
             profile = _FluxProfile(flux, ferr)
         fs, fb = profile.solve(magnification)
         if not np.isfinite(fs) or not np.isfinite(fb):
-            raise RuntimeError("FSPL profiled flux solve is singular.")
+            raise SingularFluxError("FSPL profiled flux solve is singular.")
         model = fs * magnification + fb
         residual = flux - model
         normalized = residual / ferr

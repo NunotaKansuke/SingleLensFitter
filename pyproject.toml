@@ -3,9 +3,9 @@ requires = ["setuptools>=77", "numpy", "VBMicrolensing>=5.5"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "SingleLensFitter"
-version = "0.3.1"
-description = "Single-lens (PSPL / FSPL / annual+space parallax) light-curve fitting"
+name = "singopt"
+version = "0.4.0"
+description = "SingOpt: Fast and Robust Single-Lens Microlensing Light Curve Optimization"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md", "licenses/*.txt"]
@@ -13,8 +13,8 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "jax", "scipy", "VBMicrolensing>=5.5"]
 
 [project.urls]
-Repository = "https://github.com/NunotaKansuke/SingleLensFitter"
-Documentation = "https://github.com/NunotaKansuke/SingleLensFitter/blob/main/docs/api.md"
+Repository = "https://github.com/NunotaKansuke/SingOpt"
+Documentation = "https://github.com/NunotaKansuke/SingOpt/blob/main/docs/api.md"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
@@ -26,4 +26,4 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-singlelensfitter = ["data/*.txt", "cpp/*.hpp"]
+singopt = ["data/*.txt", "cpp/*.hpp"]

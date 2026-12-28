@@ -1,6 +1,6 @@
 # Fitting API
 
-Import the fitters from `singlelensfitter`. Each fits a single photometric
+Import the fitters from `singopt`. Each fits a single photometric
 series and solves for source and blend flux at each set of lens parameters,
 using the supplied one-sigma errors as weights in chi-square.
 
@@ -52,7 +52,7 @@ Use `FSPLFitter(linear_limb_darkening=0.3)` to fix the coefficient in
 trajectory. The parallax fitter accepts a fixed coefficient.
 
 ```python
-from singlelensfitter import fspl_magnification_gradient, jax_fspl_magnification
+from singopt import fspl_magnification_gradient, jax_fspl_magnification
 
 A, dA_du, dA_drho, dA_da = fspl_magnification_gradient(u, rho, 0.3)
 A_jax = jax_fspl_magnification(u, rho, 0.3)
@@ -92,7 +92,7 @@ arrays and mutable evaluation cache; use one instance per concurrent worker.
 
 ### Host fitting for jacscanomaly
 
-`singlelensfitter.host_fitting` provides the PSPL, FSPL and parallax fitters
+`singopt.host_fitting` provides the PSPL, FSPL and parallax fitters
 used by jacscanomaly. They share the standalone numerical kernels and retain
 the host search's seed order and lowest-χ² selection. Prepare each light curve
 once. Use `curve.fit(mask=excluded)` for a fresh search on the kept samples

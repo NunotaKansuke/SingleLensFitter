@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from singlelensfitter import auto_init, InitConfig, FSPLFitter, FSPLParallaxFitter
+from singopt import auto_init, InitConfig, FSPLFitter, FSPLParallaxFitter
 
 
 def test_seed_budget_distributes_signed_pairs(monkeypatch):
@@ -69,7 +69,7 @@ def test_alternate_does_not_displace_converged_fit():
 
 def test_converged_winner_preserves_unfinished_competitor_across_gap_probes():
     from dataclasses import replace
-    from singlelensfitter.singlelens_fit import SingleLensFitResult
+    from singopt.singlelens_fit import SingleLensFitResult
 
     a = np.ones(3)
     original = SingleLensFitResult(a, a, a, a, ("t0", "tE", "u0"), 4., 1., 1., 0., a, a,
@@ -86,7 +86,7 @@ def test_converged_winner_preserves_unfinished_competitor_across_gap_probes():
 
 
 def test_blind_fspl_search_runs_with_pspl_hint_and_explicit_seed_skips_it(monkeypatch):
-    from singlelensfitter import fspl_fft
+    from singopt import fspl_fft
 
     fitter = FSPLFitter()
     t = np.linspace(-3., 3., 601)
@@ -109,8 +109,8 @@ def test_blind_fspl_search_runs_with_pspl_hint_and_explicit_seed_skips_it(monkey
 
 
 def test_blind_fspl_includes_exact_point_source_candidate():
-    from singlelensfitter.fspl_fft import fft_seeds
-    from singlelensfitter.pspl_fft import pspl_excess_magnification
+    from singopt.fspl_fft import fft_seeds
+    from singopt.pspl_fft import pspl_excess_magnification
 
     t = np.arange(-10., 10., .02)
     flux = 1. + pspl_excess_magnification(t, u0=.5, teff=1.25)

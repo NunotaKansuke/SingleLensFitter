@@ -4,7 +4,7 @@
 #include <array>
 #include <iterator>
 
-namespace singlelensfitter {
+namespace singopt {
 
 // Clenshaw recurrence for a Chebyshev series and its coordinate derivative.
 template<bool derivatives, size_t N>
@@ -65,4 +65,4 @@ inline double smooth_ramp(double x, double& slope) {
     return x*x*(3-2*x);
 }
 
-}  // namespace singlelensfitter
+}  // namespace singopt

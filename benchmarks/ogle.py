@@ -10,7 +10,7 @@ import MulensModel as mm
 import numpy as np
 from pyLIMA import event, telescopes
 from pyLIMA.models.PSPL_model import PSPLmodel
-from singlelensfitter import PSPLFitter
+from singopt import PSPLFitter
 
 from fits import fd_fit, measure, vbm_curve
 
@@ -26,7 +26,7 @@ def main():
     origin = 2456836.
     epochs = time - origin
     seed = np.array([0., 23., .9])
-    slf = PSPLFitter()
+    singopt = PSPLFitter()
     mulens = mm.Model({"t_0": 0., "t_E": 23., "u_0": .9})
     telescope = telescopes.Telescope(
         name="OGLE", lightcurve=np.column_stack((time, flux, err)),
@@ -49,13 +49,13 @@ def main():
         params = pylima.compute_pyLIMA_parameters([q[0] + origin, q[2], q[1]])
         return pylima.model_magnification(telescope, params)
 
-    def slf_fit():
-        result = slf.fit(epochs, flux, err, seed)
+    def singopt_fit():
+        result = singopt.fit(epochs, flux, err, seed)
         if not result.optimizer_success:
             raise RuntimeError(result.optimizer_status)
         return float(result.chi2)
 
-    cases = {"SLF seeded": slf_fit}
+    cases = {"SingOpt seeded": singopt_fit}
     for name, model in [("VBM", vbm), ("MulensModel", mm_mag), ("pyLIMA", pylima_mag)]:
         cases[name + " + FD"] = lambda model=model: fd_fit(model, flux, err, seed)
     if args.native:
@@ -93,7 +93,7 @@ def main():
                 raise RuntimeError("pyLIMA TRF fit failed")
             return float(result["chi2"])
 
-        cases = {"SLF seeded": slf_fit, "MulensModel Event + L-BFGS-B": mm_fit,
+        cases = {"SingOpt seeded": singopt_fit, "MulensModel Event + L-BFGS-B": mm_fit,
                  "pyLIMA TRFfit": pylima_fit}
     writer = csv.writer(sys.stdout)
     writer.writerow(["model", "method", "repeat", "ms", "chi2"])

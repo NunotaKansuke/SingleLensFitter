@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 import jax.numpy as jnp
 
-from singlelensfitter.auto_init import filter_pspl_fft_candidates, pspl_initial_guesses
-import singlelensfitter
-from singlelensfitter import (
+from singopt.auto_init import filter_pspl_fft_candidates, pspl_initial_guesses
+import singopt
+from singopt import (
     PSPLFFTCandidate,
     PSPLFFTScanner,
     pspl_excess_magnification,
@@ -12,11 +12,11 @@ from singlelensfitter import (
 
 
 def test_public_package_exports():
-    assert singlelensfitter.PSPLFFTScanner is PSPLFFTScanner
-    assert callable(singlelensfitter.pspl_excess_magnification)
-    assert "PSPLFFTProfile" in singlelensfitter.__all__
-    assert "PSPLFFTCandidate" in singlelensfitter.__all__
-    assert "PSPLFFTSearchResult" in singlelensfitter.__all__
+    assert singopt.PSPLFFTScanner is PSPLFFTScanner
+    assert callable(singopt.pspl_excess_magnification)
+    assert "PSPLFFTProfile" in singopt.__all__
+    assert "PSPLFFTCandidate" in singopt.__all__
+    assert "PSPLFFTSearchResult" in singopt.__all__
 
 
 def _direct_profile(time, flux, ferr, t0_grid, u0, teff, positive_source=True):
@@ -248,7 +248,7 @@ def test_validation_and_grid_guard():
 
 
 def test_t0_hint_selects_the_requested_brightening():
-    from singlelensfitter import PSPLFitter
+    from singopt import PSPLFitter
 
     time = np.linspace(-200.0, 200.0, 4000)
     ferr = np.full_like(time, 0.005)
@@ -282,7 +282,7 @@ def test_template_reuse_recomputes_flux_profile_for_each_light_curve():
 
 @pytest.mark.parametrize("positive_source", [True, False])
 def test_single_peak_search_matches_full_profiles(monkeypatch, positive_source):
-    from singlelensfitter import pspl_fft
+    from singopt import pspl_fft
 
     if pspl_fft._template_peaks is None:
         pytest.skip("Native template scoring is unavailable")

@@ -12,7 +12,7 @@
 #include "linear_limb_darkening.hpp"
 #include "uniform_limb_table.hpp"
 
-namespace singlelensfitter {
+namespace singopt {
 
 // VBM indexes its ESPL table with -log(0.01 * rho).
 constexpr double max_espl_rho = 100.0;
@@ -257,4 +257,4 @@ private:
     std::unique_ptr<VBMicrolensing> vbm_;
 };
 
-}  // namespace singlelensfitter
+}  // namespace singopt

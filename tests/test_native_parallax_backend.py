@@ -2,15 +2,15 @@ import numpy as np
 import pytest
 from types import SimpleNamespace
 
-pytest.importorskip("singlelensfitter._parallax_cpp")
+pytest.importorskip("singopt._parallax_cpp")
 
-from singlelensfitter import (
+from singopt import (
     Ephemeris,
     PSPLParallaxFitter,
     ParallaxEvaluator,
     TimeSpec,
 )
-from singlelensfitter.parallax_backend import _profile_fluxes, parallax_effect_score
+from singopt.parallax_backend import _profile_fluxes, parallax_effect_score
 
 
 def _linear_ephemeris(origin="sun", time_spec=TimeSpec()):
@@ -97,7 +97,7 @@ def test_time_spec_is_required_in_public_evaluator():
 
 def test_native_module_has_no_jax_import():
     from pathlib import Path
-    source = Path(__file__).parents[1] / "src" / "singlelensfitter" / "parallax_backend.py"
+    source = Path(__file__).parents[1] / "src" / "singopt" / "parallax_backend.py"
     assert "import jax" not in source.read_text(encoding="utf-8")
 
 
@@ -332,7 +332,7 @@ def test_analytic_jacobian_matches_finite_difference(finite_source, scale):
 def test_single_lens_analytic_jacobian_matches_finite_difference(kind):
     from scipy.optimize._numdiff import approx_derivative
 
-    from singlelensfitter import fitters
+    from singopt import fitters
 
     rng = np.random.default_rng(3)
     time = np.linspace(-40.0, 40.0, 300)
@@ -386,7 +386,7 @@ def test_annual_fit_recovers_short_event_on_absolute_and_reduced_time_axes(offse
 
 
 def test_default_earth_ephemerides_have_independent_arrays():
-    from singlelensfitter.parallax_backend import default_earth_ephemeris
+    from singopt.parallax_backend import default_earth_ephemeris
 
     first = default_earth_ephemeris()
     original = first.position_au[0, 0]

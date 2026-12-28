@@ -4,7 +4,7 @@
 #include "mu_quadrature.hpp"
 #include "mu_table_data.hpp"
 
-namespace singlelensfitter {
+namespace singopt {
 
 template<bool derivatives>
 inline SourceMoment interpolated_mu(double z, double rho) {
@@ -65,4 +65,4 @@ inline SourceMoment mu_moment(double u, double rho) {
     return table;
 }
 
-}  // namespace singlelensfitter
+}  // namespace singopt

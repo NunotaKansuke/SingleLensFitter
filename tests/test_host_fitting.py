@@ -1,9 +1,9 @@
 """Control-flow regression tests for repeated host fits."""
 import numpy as np
 
-from singlelensfitter import auto_init
-from singlelensfitter.host_fitting import PSPLFitter
-from singlelensfitter.init_config import InitConfig
+from singopt import auto_init
+from singopt.host_fitting import PSPLFitter
+from singopt.init_config import InitConfig
 
 
 def test_mask_and_continuation_reuse_only_matching_searches(monkeypatch):
@@ -37,7 +37,7 @@ def test_mask_and_continuation_reuse_only_matching_searches(monkeypatch):
 
 
 def test_seeded_fspl_recovers_radius_outside_source_transit():
-    from singlelensfitter.host_fitting import FSPLFitter
+    from singopt.host_fitting import FSPLFitter
 
     fitter = FSPLFitter(maxiter=500, tol=1e-10)
     time = np.linspace(90, 110, 300)
@@ -49,8 +49,8 @@ def test_seeded_fspl_recovers_radius_outside_source_transit():
 
 
 def test_masked_host_fspl_starts_from_shared_fft(monkeypatch):
-    from singlelensfitter import fspl_fft
-    from singlelensfitter.host_fitting import FSPLFitter
+    from singopt import fspl_fft
+    from singopt.host_fitting import FSPLFitter
 
     fitter = FSPLFitter()
     time = np.linspace(-2., 2., 151)

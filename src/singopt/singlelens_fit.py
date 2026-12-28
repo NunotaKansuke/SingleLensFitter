@@ -1,6 +1,6 @@
 """Shared result container for the canonical single-lens fitters.
 
-The concrete fitters live in :mod:`singlelensfitter.fitters`. Keeping the result
+The concrete fitters live in :mod:`singopt.fitters`. Keeping the result
 type in this small module avoids coupling downstream pipeline code to a
 particular numerical backend.
 """

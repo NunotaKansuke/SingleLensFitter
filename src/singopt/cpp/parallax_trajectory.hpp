@@ -7,7 +7,7 @@
 #include "ephemeris.hpp"
 #include "sky_projection.hpp"
 
-namespace singlelensfitter {
+namespace singopt {
 
 constexpr double AU_C_DAY = 0.005775518331436995;
 
@@ -222,4 +222,4 @@ private:
     Vec3 reference_vref_{};
 };
 
-}  // namespace singlelensfitter
+}  // namespace singopt

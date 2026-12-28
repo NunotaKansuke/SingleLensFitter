@@ -1,6 +1,6 @@
 import numpy as np
 
-from singlelensfitter.photometry import linear_fit, solve_fs_fb
+from singopt.photometry import linear_fit, solve_fs_fb
 
 
 def test_linear_fit_recovers_weighted_line_parameters():

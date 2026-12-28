@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from singlelensfitter import (
+from singopt import (
     Ephemeris, FSPLFitter, FSPLParallaxFitter, PSPLFitter, PSPLParallaxFitter, TimeSpec,
 )
 

@@ -12,7 +12,7 @@ reference epoch near the peak. Here `tref=9000` means JD 2459000. The fitted
 peak time `t0` is a separate parameter, reported in the same units as `time`.
 
 ```python
-from singlelensfitter import PSPLParallaxFitter, TimeSpec
+from singopt import PSPLParallaxFitter, TimeSpec
 
 spec = TimeSpec(scale="jd", offset=2450000)
 sky = dict(ra_deg=268.4, dec_deg=-29.2, tref=9000.0, time_spec=spec)
@@ -35,8 +35,8 @@ applies to the input photometry and `tref`; the ephemeris epochs must already
 be absolute and cover both the observations and the reference epoch.
 
 ```python
-from singlelensfitter import FSPLParallaxFitter
-from singlelensfitter.parallax_backend import load_vbm_satellite_ephemeris
+from singopt import FSPLParallaxFitter
+from singopt.parallax_backend import load_vbm_satellite_ephemeris
 
 satellite = load_vbm_satellite_ephemeris(satellite_path, time_spec=spec)
 space = FSPLParallaxFitter(**sky, geometry="space",

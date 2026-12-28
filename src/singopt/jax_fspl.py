@@ -9,7 +9,7 @@ import numpy as np
 @lru_cache(maxsize=1)
 def _register_partials():
     from . import _vbm_cpp
-    name = "singlelensfitter_fspl_partials_f64"
+    name = "singopt_fspl_partials_f64"
     jax.ffi.register_ffi_target(name, _vbm_cpp.fspl_ffi_capsule(), platform="cpu")
     return name
 

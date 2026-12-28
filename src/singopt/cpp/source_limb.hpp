@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace singlelensfitter {
+namespace singopt {
 
 // Green's theorem on the source boundary. In units of the source radius,
 // z=u/rho, s=1+z^2-2z*cos(theta), and the angular mean of
@@ -74,4 +74,4 @@ inline LimbIntegral integrate_limb(double delta, double rho) {
     return result;
 }
 
-}  // namespace singlelensfitter
+}  // namespace singopt

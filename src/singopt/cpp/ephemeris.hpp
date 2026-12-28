@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace singlelensfitter {
+namespace singopt {
 
 struct Vec3 {
     double x = 0.0;
@@ -110,4 +110,4 @@ struct Ephemeris {
     }
 };
 
-}  // namespace singlelensfitter
+}  // namespace singopt

@@ -1,6 +1,6 @@
 import numpy as np
 
-from singlelensfitter.signal_scale import measure_observed_magnification_fwhm
+from singopt.signal_scale import measure_observed_magnification_fwhm
 
 
 def _event(t, t0=50.0, tE=3.0):

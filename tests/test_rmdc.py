@@ -6,10 +6,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from singlelensfitter import (
+from singopt import (
     Ephemeris, FSPLFitter, FSPLParallaxFitter, PSPLFitter, PSPLParallaxFitter, TimeSpec,
 )
-from singlelensfitter.parallax_backend import default_earth_ephemeris, load_vbm_satellite_ephemeris
+from singopt.parallax_backend import default_earth_ephemeris, load_vbm_satellite_ephemeris
 
 
 @pytest.fixture(scope="module")

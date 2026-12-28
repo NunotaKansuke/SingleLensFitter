@@ -7,8 +7,8 @@ import pytest
 
 
 def test_compiled_fspl_magnification_binding_is_available():
-    native = pytest.importorskip("singlelensfitter._vbm_cpp")
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    native = pytest.importorskip("singopt._vbm_cpp")
+    from singopt.parallax_backend import default_espl_table_path
 
     table_path = default_espl_table_path()
     if table_path is None:
@@ -28,7 +28,7 @@ def test_compiled_fspl_magnification_binding_is_available():
 
 
 def test_canonical_pspl_fitter_uses_scipy_lm():
-    from singlelensfitter import PSPLFitter
+    from singopt import PSPLFitter
 
     time = np.linspace(-15.0, 15.0, 121)
     truth = np.asarray([1.5, 4.0, 0.2])
@@ -47,7 +47,7 @@ def test_canonical_pspl_fitter_uses_scipy_lm():
 
 
 def test_canonical_fspl_fitter_uses_compiled_magnification():
-    from singlelensfitter import FSPLFitter
+    from singopt import FSPLFitter
 
     time = np.linspace(90.0, 110.0, 201)
     truth = np.asarray([100.0, 4.0, 0.15, 0.08])
@@ -69,7 +69,7 @@ def test_canonical_fspl_fitter_uses_compiled_magnification():
 
 
 def test_fspl_fit_is_stable_for_large_absolute_event_times():
-    from singlelensfitter import FSPLFitter
+    from singopt import FSPLFitter
 
     # This reproduces the scale separation in the raw RMDC data: a short event
     # is represented on a full BJD axis around 2,463,106.
@@ -94,7 +94,7 @@ def test_fspl_fit_is_stable_for_large_absolute_event_times():
 
 
 def test_pspl_solution_is_invariant_to_absolute_bjd():
-    from singlelensfitter import PSPLFitter
+    from singopt import PSPLFitter
 
     offset = 2463106.48
     absolute = offset + np.linspace(-0.4, 0.4, 401)
@@ -113,9 +113,9 @@ def test_pspl_solution_is_invariant_to_absolute_bjd():
 @pytest.mark.parametrize("rho", [0.003, 0.35, 1.03, 3.0, 100.0])
 def test_fspl_across_source_limb_against_disk_integral(rho):
     from scipy.integrate import quad
-    from singlelensfitter.magnification import _native_fspl_magnification
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt.magnification import _native_fspl_magnification
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     # Integrate in lens-centered polar coordinates. The radial primitive
     # of r*A_PSPL(r) is r*sqrt(r**2+4)/2, including at the lens itself.
@@ -158,8 +158,8 @@ def test_fspl_across_source_limb_against_disk_integral(rho):
 
 @pytest.mark.parametrize("z", [0.8499, 0.8501, 0.89999, 0.90001, 0.95, 0.9999, 1.0001, 1.05, 1.10, 1.1499, 1.1501])
 def test_limb_gradient_including_transition(z):
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     table = default_espl_table_path()
     rho = 1.03
@@ -176,8 +176,8 @@ def test_limb_gradient_including_transition(z):
 
 
 def test_fspl_rejects_radii_beyond_espl_table():
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     for evaluate in (_vbm_cpp.fspl_magnification, _vbm_cpp.fspl_magnification_gradient):
         with pytest.raises(ValueError, match="rho"):
@@ -189,7 +189,7 @@ def test_fspl_rejects_radii_beyond_espl_table():
 
 
 def test_fspl_fixed_accepts_last_espl_radius():
-    from singlelensfitter import FSPLFitter
+    from singopt import FSPLFitter
 
     t = np.array([0, 50, 100, 150.])
     fit = FSPLFitter().evaluate_fixed(t, np.ones(4), np.ones(4), [0, 1, 1, np.log(100.)])
@@ -198,8 +198,8 @@ def test_fspl_fixed_accepts_last_espl_radius():
 
 
 def test_limb_seed_score_matches_fixed_fit():
-    from singlelensfitter import FSPLFitter, _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import FSPLFitter, _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     t = np.linspace(-2, 2, 101)
     flux = 3 + np.exp(-t**2)
@@ -212,8 +212,8 @@ def test_limb_seed_score_matches_fixed_fit():
 
 
 def test_contact_gradient_uses_symmetric_normal_secant():
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     table = default_espl_table_path()
     rho = 1.03
@@ -226,8 +226,8 @@ def test_contact_gradient_uses_symmetric_normal_secant():
 
 
 def test_near_contact_normal_derivative():
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     rho = 1.03
     u = rho * (1 + np.array([-1e-8, 1e-8, -1e-12, 1e-12]))
@@ -240,8 +240,8 @@ def test_near_contact_normal_derivative():
 
 
 def test_fspl_smooth_disk_value_agrees_with_gradient_evaluator():
-    from singlelensfitter import _vbm_cpp
-    from singlelensfitter.parallax_backend import default_espl_table_path
+    from singopt import _vbm_cpp
+    from singopt.parallax_backend import default_espl_table_path
 
     table = default_espl_table_path()
     z = np.r_[np.linspace(0, 1.15, 251), 0.9375, 1.0625]
@@ -254,7 +254,7 @@ def test_fspl_smooth_disk_value_agrees_with_gradient_evaluator():
 
 
 def test_native_light_curve_matches_separation_batch_when_coefficient_changes():
-    from singlelensfitter import FSPLFitter, _vbm_cpp
+    from singopt import FSPLFitter, _vbm_cpp
 
     model = FSPLFitter()
     time = np.linspace(-2, 2, 301)[::-2]
@@ -269,7 +269,7 @@ def test_native_light_curve_matches_separation_batch_when_coefficient_changes():
 def test_jax_native_fspl_value_and_gradient_follow_the_input_trajectory():
     import jax
     import jax.numpy as jnp
-    from singlelensfitter import fspl_magnification_gradient, jax_fspl_magnification
+    from singopt import fspl_magnification_gradient, jax_fspl_magnification
 
     pos = np.array([[-.01+.003j, .0097j], [.016-.002j, .08+.01j]])
     radii = np.abs(pos)

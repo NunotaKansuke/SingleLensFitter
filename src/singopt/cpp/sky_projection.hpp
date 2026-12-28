@@ -5,7 +5,7 @@
 
 #include "ephemeris.hpp"
 
-namespace singlelensfitter {
+namespace singopt {
 
 struct SkyProjection {
     Vec3 line_of_sight;
@@ -37,4 +37,4 @@ struct SkyProjection {
     double east_component(const Vec3& value) const { return dot(value, east); }
 };
 
-}  // namespace singlelensfitter
+}  // namespace singopt

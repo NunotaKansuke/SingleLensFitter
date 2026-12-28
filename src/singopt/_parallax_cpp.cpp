@@ -14,12 +14,12 @@
 #include "cpp/parallax_trajectory.hpp"
 #include "cpp/vbm_magnification.hpp"
 
-using singlelensfitter::Ephemeris;
-using singlelensfitter::ObserverConvention;
-using singlelensfitter::ParallaxTrajectory;
-using singlelensfitter::TrajectoryComponents;
-using singlelensfitter::Vec3;
-using singlelensfitter::VbmMagnification;
+using singopt::Ephemeris;
+using singopt::ObserverConvention;
+using singopt::ParallaxTrajectory;
+using singopt::TrajectoryComponents;
+using singopt::Vec3;
+using singopt::VbmMagnification;
 
 namespace {
 
@@ -179,7 +179,7 @@ void unpack_raw(EvaluatorObject* self, const std::vector<double>& raw, double& t
     u0 = raw[2];
     int pi_index = 3;
     rho = 0.0;
-    if (self->data.finite_source) { rho = singlelensfitter::espl_radius_from_log(raw[3]); pi_index = 4; }
+    if (self->data.finite_source) { rho = singopt::espl_radius_from_log(raw[3]); pi_index = 4; }
     piEN = raw[pi_index]; piEE = raw[pi_index + 1];
     if (!(tE > 0.0) || (self->data.finite_source && !(rho > 0.0))) throw std::invalid_argument("log_tE/log_rho produced a non-positive physical parameter");
 }
@@ -205,7 +205,7 @@ void prepare_curve(EvaluatorObject* self, const std::vector<double>& raw) {
     self->data.profile_valid=false;
     double t0, te, u0, rho, north, east;
     unpack_raw(self,raw,t0,te,u0,rho,north,east);
-    if (self->data.finite_source && rho > singlelensfitter::max_espl_rho)
+    if (self->data.finite_source && rho > singopt::max_espl_rho)
         throw std::invalid_argument("ESPL requires rho <= 100");
     const auto n=self->data.time.size();
     self->data.tau.resize(n); self->data.beta.resize(n); self->data.separation.resize(n);
@@ -617,7 +617,7 @@ PyModuleDef module = {PyModuleDef_HEAD_INIT, "_parallax_cpp", "Native parallax b
 
 PyMODINIT_FUNC PyInit__parallax_cpp(void) {
     import_array();
-    EvaluatorType.tp_name = "singlelensfitter._parallax_cpp.ParallaxEvaluator";
+    EvaluatorType.tp_name = "singopt._parallax_cpp.ParallaxEvaluator";
     EvaluatorType.tp_basicsize = sizeof(EvaluatorObject);
     EvaluatorType.tp_dealloc = reinterpret_cast<destructor>(evaluator_dealloc);
     EvaluatorType.tp_flags = Py_TPFLAGS_DEFAULT;

@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from singlelensfitter import FSPLFitter, FSPLParallaxFitter, fspl_magnification_gradient
-from singlelensfitter.parallax_backend import Ephemeris, ParallaxEvaluator, TimeSpec
+from singopt import FSPLFitter, FSPLParallaxFitter, fspl_magnification_gradient
+from singopt.parallax_backend import Ephemeris, ParallaxEvaluator, TimeSpec
 
 # Independent lens-centered direct disk quadrature, including radial integration.
 reference = runpy.run_path(str(Path(__file__).with_name("limb_reference.py")))["magnification"]
@@ -87,7 +87,7 @@ def test_parallax_profile_jacobian_with_fixed_limb_darkening():
 
 
 def test_joint_fit_passes_profiled_five_column_jacobian(monkeypatch):
-    from singlelensfitter import fitters
+    from singopt import fitters
 
     original = fitters.least_squares
     checked = []

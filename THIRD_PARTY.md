@@ -1,4 +1,4 @@
-SingleLensFitter originated in jacscanomaly and retains its MIT copyright notice.
+SingOpt originated in jacscanomaly and retains its MIT copyright notice.
 
 The native extensions compile the unmodified VBMicrolensing library supplied
 by the build dependency. VBMicrolensing is by Valerio Bozza and collaborators
