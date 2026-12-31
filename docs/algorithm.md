@@ -94,8 +94,8 @@ coefficient derivative inexpensive, since it depends only on the difference
 between the two magnifications. A microlensing application of the linear
 decomposition appears in [Jiang et al. (2004), Eq. 9](https://www.astronomy.ohio-state.edu/gaudi.1/ob03238.pdf).
 
-The numerical kernel uses piecewise polynomial tables to evaluate values and
-derivatives with respect to separation $u$ and radius $\rho$. Near limb contact
-($u=\rho$), where the slope changes sharply, it uses dedicated limb calculations
-and direct integration where needed. In transition regions it blends the values
-and differentiates the blend. [Magnification kernel](../src/singopt/cpp/vbm_magnification.hpp) · [Limb-darkened basis](../src/singopt/cpp/linear_limb_darkening.hpp)
+The [single-lens kernel](../vendor/lcbinint/single.cpp) uses disk expansions
+away from transit, [Chebyshev interpolation](../vendor/lcbinint/single_photometry.inc)
+of regularized terms near transit and direct integration near limb contact.
+Photometry and parallax fits share the same values and first derivatives.
+The coefficient tables are generated in memory from the kernel's own integrals.

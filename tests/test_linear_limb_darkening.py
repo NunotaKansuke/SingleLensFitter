@@ -203,8 +203,7 @@ def test_mixed_wing_runs_and_coefficient_derivative():
     for j, separation in enumerate(u):
         single = np.asarray(fspl_magnification_gradient([separation], rho, a)).ravel()
         np.testing.assert_allclose([value[j],du[j],dr[j],da[j]], single, rtol=1e-12)
-    # The uniform basis uses the VBM quadrupole here. Combine it with an
-    # independent disk integral for mu, using excess flux to retain precision.
+    # Integrate both brightness bases independently, using excess flux for precision.
     x, w = np.polynomial.legendre.leggauss(48)
     mu = (1+x[:,None])/2
     radius = np.sqrt(1-mu**2)
@@ -214,9 +213,27 @@ def test_mixed_wing_runs_and_coefficient_derivative():
         sep = u[j]
         h = np.hypot(sep, 2.)
         point = 4/(sep*h*(sep*sep+2+sep*h))
-        quad = 4*(sep*sep+1)*rho*rho/(sep**3*h**5)
+        uniform = .5*mu*w[:,None]*w
         d = np.sqrt(sep*sep+rho**2*radius**2-2*sep*rho*radius*cosine)
         hd = np.hypot(d, 2.)
         excess = 4/(d*hd*(d*d+2+d*hd))
-        difference = np.sum(weight*(excess-point)) - quad
+        difference = np.sum((weight-uniform)*(excess-point))
         np.testing.assert_allclose(da[j], 6*difference/(3-a)**2, rtol=2e-8)
+
+
+def test_jax_trajectory_matches_native_fspl_and_radius_gradient():
+    import jax
+    import jax.numpy as jnp
+    from singopt.singlelens_model import A_fspl_logrho_func
+
+    time = jnp.array([-0.8, -0.1, 0., 0.3, 1.2])
+    rho = 0.32
+    u = np.hypot(np.asarray(time), 0.07)
+    value, _, dr, _ = fspl_magnification_gradient(u, rho, 0.)
+
+    def model(logrho):
+        return A_fspl_logrho_func(jnp.array([0., 1., 0.07, logrho]), time)
+
+    np.testing.assert_allclose(jax.jit(model)(np.log(rho)), value, rtol=1e-11)
+    gradient = jax.grad(lambda x: model(x).sum())(np.log(rho))
+    np.testing.assert_allclose(gradient, rho * dr.sum(), rtol=1e-10)

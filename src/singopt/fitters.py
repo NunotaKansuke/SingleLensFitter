@@ -32,6 +32,7 @@ from .singlelens_fit import SingleLensFitResult
 from .parallax_backend import (
     FSPLParallaxFitter,
     PSPLParallaxFitter,
+    _check_fspl_settings,
     default_espl_table_path,
 )
 
@@ -59,12 +60,6 @@ try:
     from . import _vbm_cpp
 except ImportError:  # pragma: no cover - source-only installations
     _vbm_cpp = None
-
-try:
-    import VBMicrolensing
-except ImportError:  # pragma: no cover - dependency is declared by the package
-    VBMicrolensing = None
-
 
 class SingularFluxError(RuntimeError):
     """The sampled magnification cannot separate source and blend fluxes."""
@@ -277,7 +272,7 @@ _LOG_MAX_ESPL_RADIUS = float(np.log(100.0))
 
 
 def _espl_radius(logrho: float) -> float:
-    # Map the last table node exactly, including exp/log roundoff.
+    # Map the maximum radius exactly, including exp/log roundoff.
     if logrho == _LOG_MAX_ESPL_RADIUS:
         return 100.0
     return exp(min(max(logrho, -50.0), 10.0))
@@ -292,7 +287,7 @@ def _cpp_fspl_magnification(
     reltol: float,
     linear_limb_darkening: float = 0.,
 ) -> np.ndarray:
-    """Evaluate FSPL magnification in the compiled VBM-backed extension."""
+    """Evaluate FSPL magnification in the compiled single-lens extension."""
     u_np = np.asarray(u, dtype=float)
     rho_safe = max(float(rho), 1.0e-12)
     if not rho_safe <= 100.0:
@@ -308,26 +303,7 @@ def _cpp_fspl_magnification(
         )
         return np.asarray(values, dtype=float)
 
-    # This fallback still calls the C++ VBMicrolensing library through its
-    # Python binding.  It only exists for an already-installed extension built
-    # before the vectorized binding was added; it never falls back to JAX.
-    if linear_limb_darkening:
-        raise ImportError("Rebuild the native extension for linear limb darkening.")
-    if VBMicrolensing is None:
-        raise ImportError(
-            "FSPL fitting requires the compiled singopt._vbm_cpp backend "
-            "or VBMicrolensing. Rebuild singopt after installation."
-        )
-    vbm = VBMicrolensing.VBMicrolensing()
-    vbm.Tol = float(tol)
-    vbm.RelTol = float(reltol)
-    if espl_table_path:
-        vbm.LoadESPLTable(str(espl_table_path))
-    from .magnification import _espl_binding_values
-    values = _espl_binding_values(vbm, u_np, rho_safe)
-    if not np.all(np.isfinite(values)) or np.any(values <= 0.0):
-        raise ValueError("VBMicrolensing returned an invalid FSPL magnification.")
-    return values
+    raise ImportError("Rebuild the SingOpt C++ extension for FSPL photometry.")
 
 
 def _cpp_fspl_magnification_gradient(
@@ -560,8 +536,7 @@ class FSPLFitter:
             raise ValueError("linear_limb_darkening must be in [0, 1]")
         self.plotter = _make_plotter()
         self._last_fit: Optional[SingleLensFitResult] = None
-        if self.espl_table_path is None:
-            self.espl_table_path = default_espl_table_path()
+        _check_fspl_settings(self.espl_table_path, self.magnification_tol, self.magnification_reltol)
 
     def prepare(self, time, flux, ferr):
         """Prepare one light curve for repeated masked fits and objective evaluations."""

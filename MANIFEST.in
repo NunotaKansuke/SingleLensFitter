@@ -1,2 +1,5 @@
 include docs/api.md
 recursive-include tests *.py
+
+recursive-include vendor/lcbinint *.cpp *.hpp *.inc REVISION
+include tools/sync_single.py

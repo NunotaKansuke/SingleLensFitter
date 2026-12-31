@@ -25,19 +25,17 @@ def A_fspl_logrho_peak_func(
     q: jnp.ndarray,
     time: jnp.ndarray,
     peak_indices: jnp.ndarray,
-    *,
-    N_fft: int = 1024,
 ) -> jnp.ndarray:
     """FSPL magnification near peak and PSPL elsewhere.
 
     ``peak_indices`` is fixed before JAX tracing, allowing long light curves
-    to retain every likelihood datum without evaluating FFT FSPL at baseline.
+    to retain every likelihood datum without evaluating FSPL at baseline.
     """
     t0, tE, u0, logrho = q
     rho = jnp.exp(logrho)
     u = u_rectilinear(t0, tE, u0, time)
     A = A_pspl_from_u(u)
-    return A.at[peak_indices].set(A_fspl_from_u(u[peak_indices], rho, N_fft=N_fft))
+    return A.at[peak_indices].set(A_fspl_from_u(u[peak_indices], rho))
 
 def A_pspl_parallax_func(params: jnp.ndarray, time: jnp.ndarray, P) -> jnp.ndarray:
     # params = (t0, tE, u0, piEN, piEE)
@@ -63,10 +61,8 @@ def A_fspl_parallax_logrho_peak_func(
     time: jnp.ndarray,
     P,
     peak_indices: jnp.ndarray,
-    *,
-    N_fft: int = 1024,
 ) -> jnp.ndarray:
-    """FSPL+parallax magnification with microjax evaluated only near peak.
+    """FSPL+parallax magnification with finite-source corrections only near peak.
 
     The indices are fixed before fitting, so JAX can compile a static slice.
     Outside that window the finite-source correction is negligible by design
@@ -77,7 +73,7 @@ def A_fspl_parallax_logrho_peak_func(
     rho = jnp.exp(logrho)
     u = u_parallax(time, t0, tE, u0, piEN, piEE, P)
     A = A_pspl_from_u(u)
-    A_peak = A_fspl_from_u(u[peak_indices], rho, N_fft=N_fft)
+    A_peak = A_fspl_from_u(u[peak_indices], rho)
     return A.at[peak_indices].set(A_peak)
 
 def A_pspl_space_parallax_func(params: jnp.ndarray, time: jnp.ndarray, P) -> jnp.ndarray:

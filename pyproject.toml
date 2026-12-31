@@ -1,16 +1,16 @@
 [build-system]
-requires = ["setuptools>=77", "numpy", "VBMicrolensing>=5.5"]
+requires = ["setuptools>=77", "numpy"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "singopt"
-version = "0.4.0"
+version = "0.5.0"
 description = "SingOpt: Fast and Robust Single-Lens Microlensing Light Curve Optimization"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md", "licenses/*.txt"]
 requires-python = ">=3.10"
-dependencies = ["numpy", "jax", "scipy", "VBMicrolensing>=5.5"]
+dependencies = ["numpy", "jax", "scipy"]
 
 [project.urls]
 Repository = "https://github.com/NunotaKansuke/SingOpt"

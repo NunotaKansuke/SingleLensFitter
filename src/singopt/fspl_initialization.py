@@ -79,7 +79,7 @@ def _native_magnification(
     native_support_rho: Optional[float],
     native_support_floor: float,
 ) -> np.ndarray:
-    """Evaluate the optional Python-bound native VBM backend."""
+    """Evaluate the compiled single-lens kernel on the requested support."""
     from .magnification import _native_fspl_magnification
 
     separation = np.asarray(u, dtype=float)
@@ -98,23 +98,6 @@ def _native_magnification(
     return values
 
 
-def _microjax_magnification(
-    u: np.ndarray,
-    rho: float,
-    *,
-    N_fft: int,
-) -> np.ndarray:
-    """Evaluate the optional microjax cross-validation backend."""
-    import jax.numpy as jnp
-
-    from .magnification import A_fspl_from_u
-
-    return np.asarray(
-        A_fspl_from_u(jnp.asarray(u), float(rho), N_fft=int(N_fft)),
-        dtype=float,
-    )
-
-
 def _legacy_fspl_template_initial_guesses(
     fit,
     *,
@@ -124,7 +107,6 @@ def _legacy_fspl_template_initial_guesses(
     u0_factors: Sequence[float] = (0.5, 1.0, 2.0),
     t0_offsets: Sequence[float] = (0.0,),
     u0_signs: Sequence[float] = (-1.0, 1.0),
-    N_fft: int = 1024,
     backend: str = "compiled",
     native_support_rho: Optional[float] = 10.0,
     native_support_floor: float = 3.0,
@@ -143,9 +125,9 @@ def _legacy_fspl_template_initial_guesses(
     PSPL fluxes, or a nuisance-subspace projection.
 
     The default ``compiled`` backend calls the same canonical
-    :class:`~singopt.fitters.FSPLFitter` ``ESPLMag2`` path used by the
-    subsequent nonlinear fit.  ``native`` and ``microjax`` are retained for
-    explicit cross-checks.
+    :class:`~singopt.fitters.FSPLFitter` magnification path used by the
+    subsequent nonlinear fit. The native option uses the same lcbinint
+    kernel on a restricted support and PSPL elsewhere.
     """
     limit = int(top_k)
     if limit < 1:
@@ -193,8 +175,6 @@ def _legacy_fspl_template_initial_guesses(
         raise ValueError("t0_offsets must contain finite values.")
     if signs.size == 0 or not np.all(np.isfinite(signs)) or np.any(signs == 0.0):
         raise ValueError("u0_signs must contain finite nonzero values.")
-    if int(N_fft) < 1:
-        raise ValueError("N_fft must be at least one.")
     if not np.isfinite(native_support_floor) or native_support_floor <= 0.0:
         raise ValueError("native_support_floor must be positive and finite.")
     if native_support_rho is not None and (
@@ -203,8 +183,8 @@ def _legacy_fspl_template_initial_guesses(
         raise ValueError("native_support_rho must be positive and finite or None.")
 
     backend_name = str(backend).lower()
-    if backend_name not in {"compiled", "native", "microjax"}:
-        raise ValueError("backend must be 'compiled', 'native', or 'microjax'.")
+    if backend_name not in {"compiled", "native"}:
+        raise ValueError("backend must be 'compiled' or 'native'.")
 
     t0 = float(params[0])
     tE0 = float(params[1])
@@ -243,18 +223,12 @@ def _legacy_fspl_template_initial_guesses(
                                 dtype=float,
                             ),
                         )
-                    elif backend_name == "native":
+                    else:
                         magnification = _native_magnification(
                             u_abs,
                             rho,
                             native_support_rho=native_support_rho,
                             native_support_floor=float(native_support_floor),
-                        )
-                    else:
-                        magnification = _microjax_magnification(
-                            u_abs,
-                            rho,
-                            N_fft=int(N_fft),
                         )
 
                     chi2 = _profiled_chi2(magnification, flux, ferr)
@@ -508,7 +482,6 @@ def fspl_template_initial_guesses(
     u0_factors: Sequence[float] = (0.5, 1.0, 2.0),
     t0_offsets: Sequence[float] = (0.0,),
     u0_signs: Sequence[float] = (-1.0, 1.0),
-    N_fft: int = 1024,
     backend: str = "compiled",
     native_support_rho: Optional[float] = 10.0,
     native_support_floor: float = 3.0,
@@ -550,7 +523,6 @@ def fspl_template_initial_guesses(
     backend_name = str(backend).lower()
     legacy_requested = (
         backend_name != "compiled"
-        or int(N_fft) != 1024
         or not _sequence_matches(rho_over_u0, (0.25, 0.5, 1.0, 2.0, 4.0))
         or not _sequence_matches(tE_factors, (0.5, 1.0, 2.0))
         or not _sequence_matches(u0_factors, (0.5, 1.0, 2.0))
@@ -568,7 +540,6 @@ def fspl_template_initial_guesses(
             u0_factors=u0_factors,
             t0_offsets=t0_offsets,
             u0_signs=u0_signs,
-            N_fft=N_fft,
             backend=backend,
             native_support_rho=native_support_rho,
             native_support_floor=native_support_floor,

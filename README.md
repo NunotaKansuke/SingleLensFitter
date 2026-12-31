@@ -7,6 +7,9 @@ parameters, then refines them with Levenberg–Marquardt optimization using **an
 Both support annual and satellite parallax. Finite-source models also support linear limb darkening.
 SingOpt began as the single-lens fitting code in [`jacscanomaly`](https://github.com/NunotaKansuke/jacscanomaly).
 
+SingOpt compiles the [lcbinint single-lens kernel](vendor/lcbinint) with the fitter.
+Installation needs no separate lcbinint, GSL, CMake or VBMicrolensing package.
+
 ## Install
 
 Formerly SingleLensFitter. Replace `import singlelensfitter` with `import singopt`.

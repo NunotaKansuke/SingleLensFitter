@@ -6,20 +6,21 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <limits>
 #include <new>
 #include <string>
 #include <vector>
 
 #include "cpp/ephemeris.hpp"
 #include "cpp/parallax_trajectory.hpp"
-#include "cpp/vbm_magnification.hpp"
+#include "cpp/magnification.hpp"
 
 using singopt::Ephemeris;
 using singopt::ObserverConvention;
 using singopt::ParallaxTrajectory;
 using singopt::TrajectoryComponents;
 using singopt::Vec3;
-using singopt::VbmMagnification;
+using singopt::Magnification;
 
 namespace {
 
@@ -134,7 +135,7 @@ struct GroupProfile {
 
 struct EvaluatorData {
     std::unique_ptr<ParallaxTrajectory> trajectory;
-    std::unique_ptr<VbmMagnification> magnification;
+    std::unique_ptr<Magnification> magnification;
     std::vector<double> time;
     std::vector<double> flux;
     std::vector<double> ferr;
@@ -215,14 +216,8 @@ void prepare_curve(EvaluatorObject* self, const std::vector<double>& raw) {
         const auto row=self->data.trajectory->at(self->data.geometry[i],peak,te,u0,north,east);
         self->data.tau[i]=row.tau; self->data.beta[i]=row.beta; self->data.separation[i]=row.u;
     }
-    if (self->data.finite_source) {
-        self->data.magnification->batch<true,false>(self->data.separation.data(),n,rho,
-            self->data.cached_magnifications.data(),self->data.d_du.data(),self->data.d_drho.data());
-    } else {
-        for (size_t i=0; i<n; ++i)
-            self->data.magnification->value_and_gradient(self->data.separation[i],rho,
-                self->data.cached_magnifications[i],self->data.d_du[i],self->data.d_drho[i]);
-    }
+    self->data.magnification->batch<true,false>(self->data.separation.data(),n,rho,
+        self->data.cached_magnifications.data(),self->data.d_du.data(),self->data.d_drho.data());
     self->data.cached_raw=raw;
 }
 
@@ -247,6 +242,10 @@ void prepare_profile(EvaluatorData& data, const std::vector<unsigned char>& mask
         if (!std::isfinite(g.mean_a) || !std::isfinite(g.mean_flux) ||
             !std::isfinite(g.xx) || !std::isfinite(g.xy))
             throw std::invalid_argument("dataset flux profile is non-finite");
+        // A numerically constant curve has no identifiable source/blend split.
+        // Apply the same rank decision to the profile and its Jacobian.
+        const double ulp = std::numeric_limits<double>::epsilon()*g.mean_a;
+        if (g.xx <= g.weight*ulp*ulp) g.xx=0.;
         g.fs=g.xx>0 ? g.xy/g.xx : 0.;
         g.fb=g.mean_flux-g.fs*g.mean_a;
     }
@@ -372,7 +371,7 @@ int evaluator_init(EvaluatorObject* self, PyObject* args, PyObject* kwargs) {
         self->data.cached_raw.clear(); self->data.cached_magnifications.clear();
         self->data.finite_source = finite_source != 0;
         self->data.nparam = self->data.finite_source ? 6 : 5;
-        self->data.magnification = std::make_unique<VbmMagnification>(self->data.finite_source, table, tol, reltol, a);
+        self->data.magnification = std::make_unique<Magnification>(self->data.finite_source, table, tol, reltol, a);
     } catch (const std::exception& exc) {
         PyErr_SetString(PyExc_ValueError, exc.what()); goto fail;
     }

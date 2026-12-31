@@ -11,8 +11,7 @@ def test_compiled_fspl_magnification_binding_is_available():
     from singopt.parallax_backend import default_espl_table_path
 
     table_path = default_espl_table_path()
-    if table_path is None:
-        pytest.skip("The compiled finite-source table is not available.")
+    assert table_path is None
     values = np.asarray(
         native.fspl_magnification(
             np.asarray([0.01, 0.1, 1.0, 3.0]),
@@ -282,3 +281,13 @@ def test_jax_native_fspl_value_and_gradient_follow_the_input_trajectory():
     np.testing.assert_allclose(objective, np.sum(weights*value), rtol=2e-13)
     np.testing.assert_allclose(gradients, [np.sum(weights*du*pos.real/radii),
                                           np.sum(weights*dr), np.sum(weights*da)], rtol=2e-12)
+
+
+@pytest.mark.parametrize("options", [
+    {"espl_table_path": "ESPL.tbl"}, {"magnification_tol": 1e-6},
+    {"magnification_reltol": 1e-5},
+])
+def test_custom_espl_controls_are_not_silently_ignored(options):
+    from singopt import FSPLFitter
+    with pytest.raises(ValueError, match="fixed precision"):
+        FSPLFitter(**options)

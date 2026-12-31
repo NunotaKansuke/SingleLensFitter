@@ -9,13 +9,13 @@ from .pspl_fft import PSPLFFTScanner, pspl_excess_magnification
 
 @lru_cache(maxsize=32)
 def _shape(rho, impact, coefficient, table, tol, reltol):
-    from .fitters import _cpp_fspl_magnification, default_espl_table_path
+    from .fitters import _cpp_fspl_magnification
 
     # Include limb contact exactly when interpolating the template in |t-t0|/t_star.
     x = np.unique(np.r_[0., np.geomspace(1e-5, 1e6, 8192),
                         np.sqrt(max(0., 1-impact**2))])
     u = rho*np.hypot(x, impact)
-    excess = _cpp_fspl_magnification(u, rho, espl_table_path=table or default_espl_table_path(), tol=tol,
+    excess = _cpp_fspl_magnification(u, rho, espl_table_path=table, tol=tol,
                                      reltol=reltol, linear_limb_darkening=coefficient) - 1.
     return x, excess
 

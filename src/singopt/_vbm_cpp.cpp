@@ -3,8 +3,7 @@
 #define NPY_NO_DEPRECATED_API NPY_1_19_API_VERSION
 #include <numpy/arrayobject.h>
 
-#include "VBMicrolensingLibrary.h"
-#include "cpp/vbm_magnification.hpp"
+#include "cpp/magnification.hpp"
 
 #ifdef SINGOPT_XLA_FFI
 #include "xla/ffi/api/ffi.h"
@@ -13,7 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
+#include <memory>
+#include <vector>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -24,29 +24,6 @@ PyArrayObject* as_double_array(PyObject* object) {
     return reinterpret_cast<PyArrayObject*>(
         PyArray_FROM_OTF(object, NPY_DOUBLE, NPY_ARRAY_IN_ARRAY)
     );
-}
-
-// Keep one evaluator per calling thread. Recheck the table on each call so
-// switching or updating a file also refreshes the private interpolation copy.
-singopt::VbmMagnification& batch_evaluator(const std::string& path,
-                                                    double tol, double reltol, double a) {
-    using singopt::VbmMagnification;
-    struct Cache {
-        std::string path;
-        std::filesystem::file_time_type modified;
-        std::unique_ptr<VbmMagnification> evaluator;
-    };
-    static thread_local Cache last{};
-    std::error_code error;
-    const auto modified = std::filesystem::last_write_time(path, error);
-    if (!last.evaluator || error || last.path != path || last.modified != modified ||
-        !std::filesystem::path(path).is_absolute()) {
-        last = {path, modified,
-                std::make_unique<VbmMagnification>(true, path, tol, reltol, a)};
-    } else {
-        last.evaluator->configure(tol, reltol, a);
-    }
-    return *last.evaluator;
 }
 
 PyObject* finite_source_values(PyObject* args, PyObject* kwargs, bool light_curve) {
@@ -109,7 +86,7 @@ PyObject* finite_source_values(PyObject* args, PyObject* kwargs, bool light_curv
     }
 
     try {
-        auto& magnifier = batch_evaluator(table ? table : "", tol, reltol, a);
+        singopt::Magnification magnifier(true, table ? table : "", tol, reltol, a);
 
         const double* input = static_cast<const double*>(
             PyArray_DATA(u_array)
@@ -193,7 +170,7 @@ PyObject* finite_source_magnification_gradient(
         return nullptr;
     }
     try {
-        auto& magnifier = batch_evaluator(table, tol, reltol, a);
+        singopt::Magnification magnifier(true, table, tol, reltol, a);
         const double* input = static_cast<const double*>(PyArray_DATA(u_array));
         double* value = static_cast<double*>(PyArray_DATA(outputs[0]));
         double* d_du = static_cast<double*>(PyArray_DATA(outputs[1]));
@@ -337,7 +314,7 @@ PyObject* score_finite_source_seeds(
     }
 
     try {
-        singopt::VbmMagnification magnifier(true, table ? table : "", tol, reltol);
+        singopt::Magnification magnifier(true, table ? table : "", tol, reltol);
 
         std::vector<double> magnifications(n_points);
         for (npy_intp seed_index = 0; seed_index < n_seeds; ++seed_index) {
@@ -438,8 +415,8 @@ using Scalar = ffi::BufferR0<ffi::F64>;
 ffi::Error fspl_partials(Vector u, Scalar rho, Scalar a, ffi::Result<Vector> out,
                          std::string_view table) {
     const size_t n = u.element_count();
-    if (out->element_count() != 4*n || table.empty())
-        return ffi::Error::InvalidArgument("Expected four FSPL outputs per separation and an ESPL table.");
+    if (out->element_count() != 4*n)
+        return ffi::Error::InvalidArgument("Expected four FSPL outputs per separation.");
     double* values = out->typed_data();
     const double r = *rho.typed_data(), coefficient = *a.typed_data();
     if (!(r > 0 && r <= singopt::max_espl_rho && coefficient >= 0 && coefficient <= 1) ||
@@ -448,7 +425,7 @@ ffi::Error fspl_partials(Vector u, Scalar rho, Scalar a, ffi::Result<Vector> out
         return ffi::Error::Success();
     }
     try {
-        auto& magnifier = batch_evaluator(std::string(table), 1e-4, 1e-4, coefficient);
+        singopt::Magnification magnifier(true, std::string(table), 1e-4, 1e-4, coefficient);
         magnifier.batch<true,true>(u.typed_data(), n, r, values, values+n, values+2*n, values+3*n);
     } catch (const std::exception& e) {
         return ffi::Error::InvalidArgument(e.what());

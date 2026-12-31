@@ -242,8 +242,8 @@ def load_cartesian_ephemeris(path: str | Path, *, origin: str, time_spec: TimeSp
 def _require_native() -> object:
     if _parallax_cpp is None:
         raise ImportError(
-            "Native parallax backend is unavailable. Install singopt with the "
-            "VBMicrolensing development sources and rebuild."
+            "Native parallax backend is unavailable. Install singopt with "
+            "a C++17 compiler and rebuild."
         )
     return _parallax_cpp
 
@@ -295,8 +295,8 @@ class ParallaxEvaluator:
         if dataset.shape != normalized_time.shape:
             raise ValueError("dataset_id must match time shape.")
         cpp = _require_native()
-        if finite_source and espl_table_path is None:
-            espl_table_path = default_espl_table_path()
+        if finite_source:
+            _check_fspl_settings(espl_table_path, magnification_tol, magnification_reltol)
         self.time_spec = time_spec
         self.observer_convention = mode
         self.ra_deg = float(ra_deg)
@@ -372,6 +372,8 @@ class _ParallaxFitter:
     def __init__(self, *, ra_deg, dec_deg, tref, finite_source=False, time_spec=TimeSpec(), observer_convention="earth_geocentric_offset", earth_ephemeris=None, satellite_or_observer_ephemeris=None, reference_ephemeris=None, maxiter=1000, tol=1e-6, max_piE=1.0, parallax_prior_sigma=None, espl_table_path=None, magnification_tol=1e-4, magnification_reltol=1e-4, linear_limb_darkening=0.0, init_config=None):
         self.ra_deg = float(ra_deg); self.dec_deg = float(dec_deg); self.tref = float(tref)
         self.init_config = init_config
+        if finite_source:
+            _check_fspl_settings(espl_table_path, magnification_tol, magnification_reltol)
         self.finite_source = bool(finite_source); self.time_spec = time_spec; self.observer_convention = observer_convention
         self.earth_ephemeris = earth_ephemeris if earth_ephemeris is not None else default_earth_ephemeris(time_spec=time_spec)
         self.satellite_or_observer_ephemeris = satellite_or_observer_ephemeris
@@ -1022,18 +1024,14 @@ def default_earth_ephemeris(*, time_spec: TimeSpec = TimeSpec()) -> Ephemeris:
     return Ephemeris(table[:, 0], table[:, 1:4], table[:, 4:7], origin="sun", time_spec=time_spec)
 
 
-@functools.lru_cache(maxsize=1)
-def _package_espl_table(module_file: str) -> Path:
-    return Path(module_file).resolve().parent / "data" / "ESPL.tbl"
+def _check_fspl_settings(table, tol, reltol):
+    if table is not None or tol != 1e-4 or reltol != 1e-4:
+        raise ValueError("FSPL uses fixed precision. Remove espl_table_path, magnification_tol and magnification_reltol.")
 
 
 def default_espl_table_path() -> Optional[str]:
-    try:
-        import VBMicrolensing  # type: ignore
-    except ImportError:
-        return None
-    path = _package_espl_table(VBMicrolensing.__file__)
-    return str(path) if path.is_file() else None
+    """Compatibility helper. The standalone kernel needs no ESPL table."""
+    return None
 
 
 __all__ = [

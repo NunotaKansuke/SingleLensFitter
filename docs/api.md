@@ -46,6 +46,12 @@ MAP amplitude alone does not establish a parallax detection or upper limit.
 
 ### Limb darkening and derivatives
 
+The single-lens kernel uses fixed numerical precision. Leave the legacy
+`magnification_tol`, `magnification_reltol` and `espl_table_path` at their
+defaults. Custom values raise an error. The optimizer's `tol` still controls
+convergence. The optional JAX CPU FFI build uses `SINGOPT_XLA_INCLUDE` as
+before. Without FFI, JAX calls the same C++ kernel via a callback.
+
 Use `FSPLFitter(linear_limb_darkening=0.3)` to fix the coefficient in
 `I(mu)/I(1) = 1 - a + a*mu`. Zero gives a uniform disk. Add
 `fit_limb_darkening=True` to fit the coefficient over [0, 1] for a rectilinear
